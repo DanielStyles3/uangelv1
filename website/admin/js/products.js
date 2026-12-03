@@ -491,7 +491,7 @@
 
     input.addEventListener('change', function () { take(input.files && input.files[0]); input.value = ''; });
     form.querySelector('label[for="' + uid + '-file"]').addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } });
-    $('[data-remove]').addEventListener('click', function () { if (draft.objUrl) URL.revokeObjectURL(draft.objUrl); draft.file = null; draft.objUrl = null; draft.removed = true; paintPhoto(); });
+    $('[data-remove]').addEventListener('click', function () { if (draft.objUrl) URL.revokeObjectURL(draft.objUrl); draft.file = null; draft.upload = null; draft.objUrl = null; draft.removed = true; paintPhoto(); });
     ['dragenter', 'dragover'].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add('over'); }); });
     ['dragleave', 'drop'].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.remove('over'); }); });
     drop.addEventListener('drop', function (e) { take(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]); });
@@ -597,7 +597,7 @@
       try {
         var imageUrl;
         try { imageUrl = draft.file ? await (draft.upload || A.uploadImage(draft.file, 'products')) : (draft.removed ? null : (currentUrl || null)); }
-        catch (e) { A.toast('Photo upload failed: ' + errMsg(e), 'error'); return; }
+        catch (e) { draft.upload = null; A.toast('Photo upload failed: ' + errMsg(e), 'error'); return; }   // next Save tries the upload again
         var payload = {
           name: name, price: Math.round(price * 100) / 100, hide_price: !!draft.hidePrice, category_id: giving ? null : draft.sub,
           description: draft.description.trim() || null, image_url: imageUrl,

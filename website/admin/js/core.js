@@ -727,7 +727,7 @@
   /** Change the current route's query without re-rendering. */
   Admin.replaceParams = function (params) {
     var target = buildHash(parseHash().id || defaultSectionId(), params);
-    try { history.replaceState(null, '', target); } catch (e) { /* ignore */ }
+    try { history.replaceState(null, '', target); shownHash = location.hash; } catch (e) { /* ignore */ }
   };
 
   function defaultSectionId() {
@@ -765,6 +765,9 @@
       r = parseHash();
     }
     var sec = sections[r.id];
+    Admin.leaveGuard = null;
+    Admin.lastRenderedId = r.id;
+    shownHash = location.hash;
     var content = $('#content');
     content.innerHTML = ''; // detach the old section first so its modal onClose handlers see it as gone
     Admin.closeAllModals();
@@ -799,7 +802,20 @@
     } catch (e) { onErr(e); }
   }
   Admin.rerender = renderRoute;
-  window.addEventListener('hashchange', function () { if (appShown) renderRoute(); });
+  // A section with unsaved work sets Admin.leaveGuard = function () { return true to allow leaving };
+  // it is cleared whenever a section renders.
+  Admin.leaveGuard = null;
+  var shownHash = location.hash;
+  window.addEventListener('hashchange', function () {
+    if (!appShown) return;
+    var guard = Admin.leaveGuard;
+    if (typeof guard === 'function' && parseHash().id !== Admin.lastRenderedId) {
+      var ok = true;
+      try { ok = guard() !== false; } catch (e) { ok = true; }
+      if (!ok) { try { history.replaceState(null, '', shownHash); } catch (e) { /* ignore */ } setActive(Admin.lastRenderedId); return; }
+    }
+    renderRoute();
+  });
 
   // ---------------------------------------------------------------------------
   // Badges

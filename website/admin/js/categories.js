@@ -582,7 +582,7 @@
     });
     $('[data-remove]').addEventListener('click', function () {
       if (draft.objUrl) URL.revokeObjectURL(draft.objUrl);
-      draft.file = null; draft.objUrl = null; draft.removed = true; errEl.textContent = '';
+      draft.file = null; draft.upload = null; draft.objUrl = null; draft.removed = true; errEl.textContent = '';
       paint();
     });
     ['dragenter', 'dragover'].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add('over'); }); });
@@ -633,7 +633,7 @@
         var imageUrl;
         try {
           imageUrl = draft.file ? await (draft.upload || Admin.uploadImage(draft.file, 'categories')) : (draft.removed ? null : (currentUrl || null));
-        } catch (e) { Admin.toast('Photo upload failed: ' + errMsg(e), 'error'); return; }
+        } catch (e) { draft.upload = null; Admin.toast('Photo upload failed: ' + errMsg(e), 'error'); return; }   // next Save tries again
 
         var payload = { name: name, description: draft.description.trim() || null, image_url: imageUrl };
         if (isMain) {

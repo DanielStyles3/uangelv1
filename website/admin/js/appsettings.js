@@ -242,6 +242,10 @@
       paint();
     });
     window.addEventListener('beforeunload', function (e) { if (dirty && el.isConnected) { e.preventDefault(); e.returnValue = ''; } });
+    // Going to another section from the menu would silently throw the changes away: ask first.
+    A.leaveGuard = function () {
+      return !dirty || !el.isConnected || window.confirm('You have unsaved changes in App settings. Leave without saving?');
+    };
 
     paint();
   }

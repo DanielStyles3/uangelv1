@@ -108,7 +108,7 @@
       var err = form.querySelector('[data-err="photo"]'); err.textContent = '';
       if (!file) return;
       if (IMG_TYPES.indexOf(file.type) === -1) { err.textContent = 'Please choose a JPEG, PNG or WebP image.'; return; }
-      if (file.size > 5 * 1024 * 1024) { err.textContent = 'That image is larger than 5 MB.'; return; }
+      if (file.size > 15 * 1024 * 1024) { err.textContent = 'That image is larger than 15 MB.'; return; }
       dispose(); d.file = file; d.objUrl = URL.createObjectURL(file); paint();
     });
     form.addEventListener('input', function (e) { var n = e.target.name; if (n === 'title' || n === 'eyebrow' || n === 'cta') { d[n] = e.target.value; paint(); } });
@@ -284,7 +284,7 @@
       err('photo', '');
       if (!file) return;
       if (IMG_TYPES.indexOf(file.type) === -1) { err('photo', 'Please choose a JPEG, PNG or WebP image.'); return; }
-      if (file.size > 5 * 1024 * 1024) { err('photo', 'That image is larger than 5 MB.'); return; }
+      if (file.size > 15 * 1024 * 1024) { err('photo', 'That image is larger than 15 MB.'); return; }
       if (d.objUrl) URL.revokeObjectURL(d.objUrl);
       d.file = file; d.objUrl = URL.createObjectURL(file);
       paint();

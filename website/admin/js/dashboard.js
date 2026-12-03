@@ -102,16 +102,18 @@
       A.navigate(t.getAttribute('data-go'), q ? Object.fromEntries(new URLSearchParams(q)) : undefined);
     });
 
-    // Live: refresh when orders / requests change.
-    var onLive = A.debounce(function () {
-      if (!el.isConnected) { window.removeEventListener('admin:realtime', onLive); return; }
-      A.rerender();
-    }, 2500);
-    window.addEventListener('admin:realtime', onLive);
-
     var curStart = A.startOfLagosDay(-(days - 1));
     var prevStart = A.startOfLagosDay(-(days * 2 - 1));
     var heatStart = A.startOfLagosDay(-29);
+
+    // Live: refresh the numbers in place when orders / requests change (a full re-render
+    // jumped the page back to the top every time an order came in or got paid).
+    var onLive = A.debounce(function () {
+      if (!el.isConnected) { window.removeEventListener('admin:realtime', onLive); return; }
+      loadAttention(el.querySelector('[data-attn]'));
+      loadSales(el, days, curStart, prevStart, prevLabel);
+    }, 2500);
+    window.addEventListener('admin:realtime', onLive);
 
     await Promise.all([
       loadAttention(el.querySelector('[data-attn]')),
@@ -230,11 +232,14 @@
   }
 
   function redrawOnResize(box, draw) {
+    box._redraw = draw;              // live refreshes swap in the newest drawing
+    if (box._redrawBound) return;    // one resize listener per chart
+    box._redrawBound = true;
     var lastW = box.clientWidth;
     var onResize = A.debounce(function () {
       if (!box.isConnected) { window.removeEventListener('resize', onResize); return; }
       if (Math.abs(box.clientWidth - lastW) < 8) return;
-      lastW = box.clientWidth; draw();
+      lastW = box.clientWidth; box._redraw();
     }, 200);
     window.addEventListener('resize', onResize);
   }

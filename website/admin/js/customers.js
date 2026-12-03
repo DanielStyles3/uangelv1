@@ -274,7 +274,14 @@
     });
 
     try {
-      S.rows = A.unwrap(await A.sb.rpc('admin_customers')) || [];
+      // Page through: the server hands back at most 1,000 rows per request.
+      var rows = [];
+      for (var from = 0; ; from += 1000) {
+        var part = A.unwrap(await A.sb.rpc('admin_customers').order('id').range(from, from + 999)) || [];
+        rows = rows.concat(part);
+        if (part.length < 1000) break;
+      }
+      S.rows = rows;
     } catch (e) {
       table.innerHTML = '';
       table.appendChild(A.errorState(A.errMessage(e), function () { A.rerender(); }));

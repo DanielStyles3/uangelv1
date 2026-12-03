@@ -109,7 +109,7 @@
       err.textContent = '';
       if (!file) return;
       if (IMG_TYPES.indexOf(file.type) === -1) { err.textContent = 'Please choose a JPEG, PNG or WebP image.'; return; }
-      if (file.size > 5 * 1024 * 1024) { err.textContent = 'That image is larger than 5 MB.'; return; }
+      if (file.size > 15 * 1024 * 1024) { err.textContent = 'That image is larger than 15 MB.'; return; }
       if (objUrls[i]) URL.revokeObjectURL(objUrls[i]);
       files[i] = file; objUrls[i] = URL.createObjectURL(file);
       paint();
@@ -224,7 +224,7 @@
       err.textContent = '';
       if (!file) return;
       if (IMG_TYPES.indexOf(file.type) === -1) { err.textContent = 'Use a JPEG, PNG or WebP.'; return; }
-      if (file.size > 5 * 1024 * 1024) { err.textContent = 'Larger than 5 MB.'; return; }
+      if (file.size > 15 * 1024 * 1024) { err.textContent = 'Larger than 15 MB.'; return; }
       if (objUrls[i]) URL.revokeObjectURL(objUrls[i]);
       files[i] = file; objUrls[i] = URL.createObjectURL(file);
       paint();
