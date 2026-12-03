@@ -3,9 +3,8 @@ import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 
 import { FormQuestion } from "@/lib/appConfig";
+import { Palette, useTheme, useThemedStyles } from "@/lib/theme";
 
-const ORANGE = "#FD652A";
-const INK = "#181C2E";
 
 export type FormAnswers = Record<string, string | string[]>;
 
@@ -29,6 +28,9 @@ export default function FormQuestions({ questions, answers, onChange }: {
     answers: FormAnswers;
     onChange: (a: FormAnswers) => void;
 }) {
+    // Light screens look exactly as before; inside a dark <ThemeScope> the palette takes over.
+    const p = useTheme();
+    const styles = useThemedStyles(makeStyles);
     if (!questions.length) return null;
     return (
         <View style={{ gap: 18 }}>
@@ -43,7 +45,7 @@ export default function FormQuestions({ questions, answers, onChange }: {
                             value={(answers[q.id] as string) ?? ""}
                             onChangeText={(v) => onChange({ ...answers, [q.id]: v })}
                             placeholder={q.placeholder ?? ""}
-                            placeholderTextColor="#A0A0AB"
+                            placeholderTextColor={p.dark ? p.faint : "#A0A0AB"}
                             multiline
                             maxLength={1000}
                             style={styles.input}
@@ -67,8 +69,8 @@ export default function FormQuestions({ questions, answers, onChange }: {
                                         accessibilityRole={q.kind === "multi" ? "checkbox" : "radio"}
                                         accessibilityState={{ checked: on }}
                                     >
-                                        {on && <Ionicons name="checkmark-circle" size={15} color={ORANGE} />}
-                                        <Text style={[styles.chipText, on && { color: ORANGE }]}>{c}</Text>
+                                        {on && <Ionicons name="checkmark-circle" size={15} color={p.orange} />}
+                                        <Text style={[styles.chipText, on && styles.chipTextOn]}>{c}</Text>
                                     </TouchableOpacity>
                                 );
                             })}
@@ -80,13 +82,14 @@ export default function FormQuestions({ questions, answers, onChange }: {
     );
 }
 
-const styles = StyleSheet.create({
-    q: { fontFamily: "Quicksand-Bold", fontSize: 15, color: INK },
-    opt: { fontFamily: "Quicksand-SemiBold", fontSize: 12.5, color: "#878787" },
-    input: { minHeight: 70, borderRadius: 14, backgroundColor: "#F5F5F7", paddingHorizontal: 14, paddingVertical: 12, fontFamily: "Quicksand-SemiBold", fontSize: 15, color: INK, textAlignVertical: "top" },
+const makeStyles = (p: Palette) => StyleSheet.create({
+    q: { fontFamily: "Quicksand-Bold", fontSize: 15, color: p.text },
+    opt: { fontFamily: "Quicksand-SemiBold", fontSize: 12.5, color: p.dark ? p.muted : "#878787" },
+    input: { minHeight: 70, borderRadius: 14, backgroundColor: p.dark ? p.field : "#F5F5F7", paddingHorizontal: 14, paddingVertical: 12, fontFamily: "Quicksand-SemiBold", fontSize: 15, color: p.text, textAlignVertical: "top" },
     chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
     // Long choices wrap inside the chip (never wider than the screen).
-    chip: { maxWidth: "100%", flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 14, paddingVertical: 9, borderRadius: 18, borderWidth: 1.5, borderColor: "#E4E4EA", backgroundColor: "#fff" },
-    chipOn: { borderColor: ORANGE, backgroundColor: "#FFF4EE" },
-    chipText: { flexShrink: 1, fontFamily: "Quicksand-Bold", fontSize: 13.5, lineHeight: 18, color: INK },
+    chip: { maxWidth: "100%", flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 14, paddingVertical: 9, borderRadius: 18, borderWidth: 1.5, borderColor: p.dark ? p.line : "#E4E4EA", backgroundColor: p.card },
+    chipOn: { borderColor: p.orange, backgroundColor: p.dark ? p.orangeSoft : "#FFF4EE" },
+    chipText: { flexShrink: 1, fontFamily: "Quicksand-Bold", fontSize: 13.5, lineHeight: 18, color: p.text },
+    chipTextOn: { color: p.dark ? p.orangeText : p.orange },
 });

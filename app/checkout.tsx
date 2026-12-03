@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { KeyboardAvoidingView, ScrollView, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Redirect } from "expo-router";
 import cn from "clsx";
@@ -20,15 +20,24 @@ import useDeliveryFee from "@/lib/useDeliveryFee";
 import { Ionicons } from "@expo/vector-icons";
 import Animated from "react-native-reanimated";
 import { riseIn } from "@/lib/motion";
-import { C, F, T, cardShadow } from "@/lib/theme";
+import { F, Palette, ThemeScope, shadowFor, useTheme, useThemedStyles } from "@/lib/theme";
 import { useCartStore } from "@/store/cart.store";
 import useAuthStore from "@/store/auth.store";
 import { CheckoutPaymentMethod, DeliveryPlan } from "@/type";
 
 import { notify } from "@/lib/notice";
 
-/** White rounded card that groups a checkout section on the cream background. */
-const CARD = { backgroundColor: "#fff", borderRadius: 24, padding: 18, gap: 14, ...cardShadow } as const;
+/** Palette-based styles (light values unchanged from the original light-only screen). */
+const makeStyles = (p: Palette) => StyleSheet.create({
+    /** White rounded card that groups a checkout section on the cream background. */
+    card: { backgroundColor: p.card, borderRadius: 24, padding: 18, gap: 14, ...shadowFor(p) },
+    h2: { fontFamily: F.h, fontSize: 21, lineHeight: 26, color: p.text },
+    /** Grey body text (nativewind `body-regular text-gray-200`, recoloured only on dark). */
+    body: p.dark ? { color: p.muted } : {},
+    /** Dark heading text (nativewind `text-dark-100`, recoloured only on dark). */
+    ink: p.dark ? { color: p.text } : {},
+    divider: p.dark ? { borderColor: p.line } : {},
+});
 
 const loadQuote = ({ ids }: { ids: string }) => getDeliveryQuote(ids.split(','));
 
@@ -38,31 +47,46 @@ const NOTE_MAX = 500;
 /** One choice in the Payment section (radio card). */
 const PaymentOption = ({ icon, title, body, selected, onPress }: {
     icon: keyof typeof Ionicons.glyphMap; title: string; body: string; selected: boolean; onPress: () => void;
-}) => (
-    <TouchableOpacity
-        onPress={onPress}
-        activeOpacity={0.8}
-        accessibilityRole="radio"
-        accessibilityState={{ checked: selected }}
-        style={{
-            borderRadius: 20, padding: 16, flexDirection: 'row', alignItems: 'center', gap: 14, borderWidth: 1.5,
-            backgroundColor: selected ? C.orangeSoft : '#fff', borderColor: selected ? C.orange : '#F1E7DF',
-        }}
-    >
-        <View style={{ width: 46, height: 46, borderRadius: 14, backgroundColor: selected ? C.orange : '#F6EFEA', alignItems: 'center', justifyContent: 'center' }}>
-            <Ionicons name={icon} size={22} color={selected ? '#fff' : '#878787'} />
-        </View>
-        <View style={{ flex: 1 }}>
-            <Text style={{ fontFamily: F.hBold, fontSize: 16, color: C.ink }}>{title}</Text>
-            <Text className="body-regular text-gray-200">{body}</Text>
-        </View>
-        <View style={{ width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: selected ? C.orange : '#C4C4CC', alignItems: 'center', justifyContent: 'center' }}>
-            {selected && <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: C.orange }} />}
-        </View>
-    </TouchableOpacity>
-);
+}) => {
+    const p = useTheme();
+    const s = useThemedStyles(makeStyles);
+    return (
+        <TouchableOpacity
+            onPress={onPress}
+            activeOpacity={0.8}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: selected }}
+            style={{
+                borderRadius: 20, padding: 16, flexDirection: 'row', alignItems: 'center', gap: 14, borderWidth: 1.5,
+                backgroundColor: selected ? p.orangeSoft : p.card, borderColor: selected ? p.orange : p.line,
+            }}
+        >
+            <View style={{ width: 46, height: 46, borderRadius: 14, backgroundColor: selected ? p.orange : (p.dark ? p.field : '#F6EFEA'), alignItems: 'center', justifyContent: 'center' }}>
+                <Ionicons name={icon} size={22} color={selected ? '#fff' : (p.dark ? p.muted : '#878787')} />
+            </View>
+            <View style={{ flex: 1 }}>
+                <Text style={{ fontFamily: F.hBold, fontSize: 16, color: p.text }}>{title}</Text>
+                <Text className="body-regular text-gray-200" style={s.body}>{body}</Text>
+            </View>
+            <View style={{ width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: selected ? p.orange : (p.dark ? p.faint : '#C4C4CC'), alignItems: 'center', justifyContent: 'center' }}>
+                {selected && <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: p.orange }} />}
+            </View>
+        </TouchableOpacity>
+    );
+};
 
+/** Checkout, in the customer's light/dark palette. */
 export default function Checkout() {
+    return (
+        <ThemeScope>
+            <CheckoutScreen />
+        </ThemeScope>
+    );
+}
+
+function CheckoutScreen() {
+    const p = useTheme();
+    const s = useThemedStyles(makeStyles);
     const { user, setUser, isAuthenticated } = useAuthStore();
     const { items, getTotalItems, getTotalPrice } = useCartStore();
 
@@ -179,24 +203,24 @@ export default function Checkout() {
     };
 
     return (
-        <SafeAreaView style={{ flex: 1, backgroundColor: C.cream }}>
+        <SafeAreaView style={{ flex: 1, backgroundColor: p.bg }}>
             <KeyboardAvoidingView className="flex-1" behavior="padding">
                 <ScrollView contentContainerClassName="px-5 pt-5 pb-16 gap-6" keyboardShouldPersistTaps="handled">
                     <CustomHeader title="Checkout" showSearch={false} />
 
                     {givingOnly ? (
                         <View className="gap-5 -mt-4">
-                            <View style={{ flexDirection: 'row', gap: 12, alignItems: 'flex-start', backgroundColor: '#FDECEC', borderRadius: 20, padding: 16 }}>
+                            <View style={{ flexDirection: 'row', gap: 12, alignItems: 'flex-start', backgroundColor: p.dangerSoft, borderRadius: 20, padding: 16 }}>
                                 <View style={{ width: 42, height: 42, borderRadius: 14, backgroundColor: '#C8102E', alignItems: 'center', justifyContent: 'center' }}>
                                     <Ionicons name="heart" size={20} color="#fff" />
                                 </View>
                                 <View style={{ flex: 1, gap: 6 }}>
-                                    <Text className="paragraph-bold text-dark-100">Christmas giving</Text>
-                                    <View style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#E9F8EF', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 }}>
-                                        <Ionicons name="checkmark-circle" size={13} color="#15803D" />
-                                        <Text style={{ fontFamily: 'Quicksand-Bold', fontSize: 12, color: '#15803D' }}>No delivery fees</Text>
+                                    <Text className="paragraph-bold text-dark-100" style={s.ink}>Christmas giving</Text>
+                                    <View style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: p.dark ? p.greenSoft : '#E9F8EF', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 }}>
+                                        <Ionicons name="checkmark-circle" size={13} color={p.dark ? p.green : '#15803D'} />
+                                        <Text style={{ fontFamily: 'Quicksand-Bold', fontSize: 12, color: p.dark ? p.green : '#15803D' }}>No delivery fees</Text>
                                     </View>
-                                    <Text className="body-regular text-gray-200">
+                                    <Text className="body-regular text-gray-200" style={s.body}>
                                         Your pre-order feeds the less privileged: cooked food for the homeless and handicapped, uncooked food for orphans and widows. We give it out the next day. No address or delivery fee needed.
                                     </Text>
                                 </View>
@@ -225,29 +249,29 @@ export default function Checkout() {
                             />
                             {/* A longer note we print and attach to the food we give out. */}
                             <View style={{ gap: 8 }}>
-                                <Text className="paragraph-bold text-dark-100">Note for the recipient (optional)</Text>
-                                <Text className="body-regular text-gray-200">We print this and attach it to the food we give out on your behalf.</Text>
+                                <Text className="paragraph-bold text-dark-100" style={s.ink}>Note for the recipient (optional)</Text>
+                                <Text className="body-regular text-gray-200" style={s.body}>We print this and attach it to the food we give out on your behalf.</Text>
                                 <TextInput
                                     value={giftNote}
                                     onChangeText={setGiftNote}
                                     placeholder="e.g. Merry Christmas! You are loved and remembered this season. May the new year bring you joy, good health and every good thing."
-                                    placeholderTextColor="#A0A0AB"
+                                    placeholderTextColor={p.dark ? p.faint : '#A0A0AB'}
                                     multiline
                                     maxLength={NOTE_MAX}
                                     textAlignVertical="top"
                                     autoCapitalize="sentences"
                                     style={{
-                                        minHeight: 130, borderWidth: 1.5, borderColor: '#E4E4EA', borderRadius: 18, padding: 14,
-                                        backgroundColor: '#FAFAFB', fontFamily: 'Quicksand-Medium', fontSize: 15, lineHeight: 21, color: '#181C2E',
+                                        minHeight: 130, borderWidth: 1.5, borderColor: p.dark ? p.line : '#E4E4EA', borderRadius: 18, padding: 14,
+                                        backgroundColor: p.dark ? p.field : '#FAFAFB', fontFamily: 'Quicksand-Medium', fontSize: 15, lineHeight: 21, color: p.text,
                                     }}
                                     accessibilityLabel="Note for the recipient"
                                 />
-                                <Text style={{ alignSelf: 'flex-end', fontFamily: 'Quicksand-SemiBold', fontSize: 12, color: giftNote.length >= NOTE_MAX ? '#C8102E' : '#A0A0AB' }}>
+                                <Text style={{ alignSelf: 'flex-end', fontFamily: 'Quicksand-SemiBold', fontSize: 12, color: giftNote.length >= NOTE_MAX ? (p.dark ? p.danger : '#C8102E') : (p.dark ? p.faint : '#A0A0AB') }}>
                                     {giftNote.length}/{NOTE_MAX}
                                 </Text>
                             </View>
                             <View style={{ gap: 10 }}>
-                                <Text className="paragraph-bold text-dark-100">Your social media (optional)</Text>
+                                <Text className="paragraph-bold text-dark-100" style={s.ink}>Your social media (optional)</Text>
                                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                                     {([
                                         ['Instagram', 'logo-instagram'],
@@ -264,11 +288,11 @@ export default function Checkout() {
                                                 accessibilityState={{ checked: on }}
                                                 style={{
                                                     flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, height: 38, borderRadius: 999,
-                                                    borderWidth: 1.5, borderColor: on ? '#FD652A' : '#E4E4EA', backgroundColor: on ? '#FFF4EE' : '#fff',
+                                                    borderWidth: 1.5, borderColor: on ? p.orange : (p.dark ? p.line : '#E4E4EA'), backgroundColor: on ? (p.dark ? p.orangeSoft : '#FFF4EE') : p.card,
                                                 }}
                                             >
-                                                <Ionicons name={icon} size={15} color={on ? '#FD652A' : '#5B5B66'} />
-                                                <Text style={{ fontFamily: 'Quicksand-Bold', fontSize: 13, color: on ? '#C2410C' : '#181C2E' }}>{name}</Text>
+                                                <Ionicons name={icon} size={15} color={on ? p.orange : (p.dark ? p.muted : '#5B5B66')} />
+                                                <Text style={{ fontFamily: 'Quicksand-Bold', fontSize: 13, color: on ? p.orangeText : p.text }}>{name}</Text>
                                             </TouchableOpacity>
                                         );
                                     })}
@@ -280,12 +304,12 @@ export default function Checkout() {
                                     onChangeText={setHandle}
                                     autoCapitalize="none"
                                 />
-                                <Text className="body-regular text-gray-200">So we can tag and thank you when we share photos from the giving.</Text>
+                                <Text className="body-regular text-gray-200" style={s.body}>So we can tag and thank you when we share photos from the giving.</Text>
                             </View>
                         </View>
                     ) : (
-                    <Animated.View entering={riseIn(1)} style={[CARD, { gap: 18, marginTop: -8 }]}>
-                        <Text style={T.h2}>Delivery address</Text>
+                    <Animated.View entering={riseIn(1)} style={[s.card, { gap: 18, marginTop: -8 }]}>
+                        <Text style={s.h2}>Delivery address</Text>
                         <CustomInput
                             label="Street address"
                             placeholder="e.g. 12 Admiralty Way"
@@ -325,10 +349,10 @@ export default function Checkout() {
                         />
 
                         <TouchableOpacity className="flex-row items-center gap-3" onPress={() => setSaveAddress((v) => !v)}>
-                            <View className={cn("size-5 rounded border-2 flex-center", saveAddress ? "bg-primary border-primary" : "border-gray-200")}>
+                            <View className={cn("size-5 rounded border-2 flex-center", saveAddress ? "bg-primary border-primary" : "border-gray-200")} style={!saveAddress && p.dark ? { borderColor: p.faint } : undefined}>
                                 {saveAddress && <Ionicons name="checkmark" size={14} color="#fff" />}
                             </View>
-                            <Text className="paragraph-medium text-dark-100">Save as my default address</Text>
+                            <Text className="paragraph-medium text-dark-100" style={s.ink}>Save as my default address</Text>
                         </TouchableOpacity>
                     </Animated.View>
                     )}
@@ -336,8 +360,8 @@ export default function Checkout() {
                     {/* Mixed cart: groceries / Local Market come next day, so choose one delivery or two. */}
                     {mixed && quote && (
                         <View className="gap-3">
-                            <Text style={T.h2}>Delivery</Text>
-                            <Text className="body-regular text-gray-200">Groceries and Local Market items are delivered the next day. How would you like your order?</Text>
+                            <Text style={s.h2}>Delivery</Text>
+                            <Text className="body-regular text-gray-200" style={s.body}>Groceries and Local Market items are delivered the next day. How would you like your order?</Text>
                             <PaymentOption
                                 icon="cube"
                                 title="Deliver everything tomorrow"
@@ -360,13 +384,13 @@ export default function Checkout() {
                     {/* Extra questions the admin added (Admin › App settings › Checkout questions) */}
                     {extraQuestions.length > 0 && (
                         <View className="gap-3">
-                            <Text style={T.h2}>A few more details</Text>
+                            <Text style={s.h2}>A few more details</Text>
                             <FormQuestions questions={extraQuestions} answers={extra} onChange={setExtra} />
                         </View>
                     )}
 
                     <Animated.View entering={riseIn(2)} style={{ gap: 12 }}>
-                        <Text style={T.h2}>Payment</Text>
+                        <Text style={s.h2}>Payment</Text>
                         <PaymentOption
                             icon="shield-checkmark"
                             title="Pay everything now"
@@ -383,11 +407,11 @@ export default function Checkout() {
                             selected={payOnDelivery}
                             onPress={() => setPaymentMethod('pay_on_delivery')}
                         />}
-                        <Text className="body-regular text-gray-200">{getAppConfig().texts.checkoutPayNote}</Text>
+                        <Text className="body-regular text-gray-200" style={s.body}>{getAppConfig().texts.checkoutPayNote}</Text>
                     </Animated.View>
 
-                    <Animated.View entering={riseIn(3)} style={[CARD, { gap: 0 }]}>
-                        <Text style={[T.h2, { marginBottom: 12 }]}>Order summary</Text>
+                    <Animated.View entering={riseIn(3)} style={[s.card, { gap: 0 }]}>
+                        <Text style={[s.h2, { marginBottom: 12 }]}>Order summary</Text>
                         {items.map((item) => (
                             <PaymentInfoStripe
                                 key={[item.id, ...(item.customizations ?? []).map((c) => `${c.id}x${c.qty ?? 1}${c.text ?? ''}`)].join('|')}
@@ -395,7 +419,7 @@ export default function Checkout() {
                                 value={formatNaira((item.price + (item.customizations ?? []).reduce((s, c) => s + c.price, 0)) * item.quantity)}
                             />
                         ))}
-                        <View className="border-t border-gray-300 my-2" />
+                        <View className="border-t border-gray-300 my-2" style={s.divider} />
                         <PaymentInfoStripe label={`Subtotal (${getTotalItems()} item${getTotalItems() === 1 ? '' : 's'})`} value={formatNaira(subtotal)} />
                         {split ? (
                             <>
@@ -406,9 +430,9 @@ export default function Checkout() {
                             <PaymentInfoStripe label={mixed ? 'Delivery (everything tomorrow)' : 'Delivery fee'} value={givingOnly ? 'Free' : feeReady || mixed ? formatNaira(deliveryFee) : '…'} />
                         )}
                         {!mixed && feeReady && deliveryFee > standardDeliveryFee() && (
-                            <Text className="body-regular text-gray-200">{formatNaira(deliveryFee)} delivery: one fee per order, the highest among your items.</Text>
+                            <Text className="body-regular text-gray-200" style={s.body}>{formatNaira(deliveryFee)} delivery: one fee per order, the highest among your items.</Text>
                         )}
-                        <View className="border-t border-gray-300 my-2" />
+                        <View className="border-t border-gray-300 my-2" style={s.divider} />
                         <PaymentInfoStripe
                             label="Total"
                             value={feeReady ? formatNaira(total) : '…'}

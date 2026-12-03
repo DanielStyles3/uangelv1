@@ -21,15 +21,17 @@ import { extraLabel, formatNaira } from "@/lib/format";
 import ProductImage from "@/components/ProductImage";
 import QtyStepper from "@/components/QtyStepper";
 import { CartCustomization, Customization, MenuItem } from "@/type";
-import { C, F, cardShadow } from "@/lib/theme";
+import Skeleton from "@/components/Skeleton";
+import { F, Palette, ThemeScope, shadowFor, useTheme, useThemedStyles } from "@/lib/theme";
 
 type IconName = keyof typeof Ionicons.glyphMap;
 
 const { width: SCREEN_W } = Dimensions.get("window");
 const HERO_H = Math.round(SCREEN_W * 0.95);
+// Default accent when the category has no colour of its own.
 const ORANGE = "#FD652A";
-const INK = "#181C2E";
-const GREY = "#5B5B66";
+// The "Added" snackbar stays dark in both themes.
+const SNACK_INK = "#181C2E";
 // Small phones (360dp): a slimmer quantity stepper leaves the add button room for its label.
 const COMPACT = SCREEN_W < 380;
 
@@ -69,30 +71,36 @@ const CUSTOMIZATION_ICON: Record<string, IconName> = {
 const iconFor = (name: string): IconName => CUSTOMIZATION_ICON[name.trim().toLowerCase()] ?? "sparkles-outline";
 
 /** One of the three info tiles under the price. */
-const InfoTile = ({ icon, value, label }: { icon: IconName; value: string; label: string }) => (
-    <View style={styles.tile}>
-        <Ionicons name={icon} size={20} color={ORANGE} />
-        <Text style={styles.tileValue} numberOfLines={1}>{value}</Text>
-        <Text style={styles.tileLabel} numberOfLines={1}>{label}</Text>
-    </View>
-);
+const InfoTile = ({ icon, value, label }: { icon: IconName; value: string; label: string }) => {
+    const p = useTheme();
+    const styles = useThemedStyles(makeStyles);
+    return (
+        <View style={styles.tile}>
+            <Ionicons name={icon} size={20} color={p.orange} />
+            <Text style={styles.tileValue} numberOfLines={1}>{value}</Text>
+            <Text style={styles.tileLabel} numberOfLines={1}>{label}</Text>
+        </View>
+    );
+};
 
 /**
  * Add-on / extra as a full-width row: icon, name (wraps freely) with its price under it, then a
  * tick box (once-only extras) or Add → − n + (the admin's "how many" limit is over 1).
  */
 const AddonCard = ({ item, qty, onChange }: { item: Customization; qty: number; onChange: (n: number) => void }) => {
+    const p = useTheme();
+    const styles = useThemedStyles(makeStyles);
     const selected = qty > 0;
     const max = Math.max(1, Number(item.max_qty ?? 1));
     const price = Number(item.price);
     const head = (
         <>
-            <View style={[styles.addonIcon, selected && { backgroundColor: ORANGE }]}>
-                <Ionicons name={iconFor(item.name)} size={19} color={selected ? "#fff" : ORANGE} />
+            <View style={[styles.addonIcon, selected && { backgroundColor: p.orange }]}>
+                <Ionicons name={iconFor(item.name)} size={19} color={selected ? "#fff" : p.orange} />
             </View>
             <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={styles.addonName}>{item.name}</Text>
-                <Text style={[styles.addonPrice, !(price > 0) && { color: "#2F9B65" }]}>
+                <Text style={[styles.addonPrice, !(price > 0) && styles.addonFree]}>
                     {price > 0 ? `+${formatNaira(price)}${max > 1 ? " each" : ""}` : "Free"}
                 </Text>
                 {max > 1 && qty > 1 && price > 0 && (
@@ -126,7 +134,9 @@ const AddonCard = ({ item, qty, onChange }: { item: Customization; qty: number; 
     );
 };
 
-const SimilarCard = ({ item }: { item: MenuItem }) => (
+const SimilarCard = ({ item }: { item: MenuItem }) => {
+    const styles = useThemedStyles(makeStyles);
+    return (
     <TouchableOpacity
         style={styles.similar}
         activeOpacity={0.85}
@@ -138,11 +148,19 @@ const SimilarCard = ({ item }: { item: MenuItem }) => (
         <Text style={styles.similarName} numberOfLines={2}>{item.name}</Text>
         <Text style={styles.similarPrice}>{priceOnRequest(item) ? "Price on request" : formatNaira(item.price)}</Text>
     </TouchableOpacity>
-);
+    );
+};
 
-export default function ProductDetails() {
+/** The page in the customer's light / dark palette. */
+export default function ProductPage() {
+    return <ThemeScope><ProductDetails /></ThemeScope>;
+}
+
+function ProductDetails() {
     const { id } = useLocalSearchParams<{ id: string }>();
     const insets = useSafeAreaInsets();
+    const p = useTheme();
+    const styles = useThemedStyles(makeStyles);
     const { addItem, getTotalItems, getTotalPrice } = useCartStore();
 
     // Open instantly with the copy from the list the customer tapped; the fresh copy replaces it when it arrives.
@@ -203,19 +221,44 @@ export default function ProductDetails() {
     ].filter((s) => s.items.length > 0), [addons]);
     const similar = (similarRaw ?? []).filter((m) => m.id !== id).slice(0, 8);
 
-    // Spinner only when we have nothing to show yet (opened from a link, not from a list).
+    // Skeleton only when we have nothing to show yet (opened from a link, not from a list).
+    if (!item && loading) {
+        return (
+            <View style={styles.screen}>
+                <Skeleton height={HERO_H} radius={0} />
+                <View style={[styles.sheet, { marginTop: -32 }]}>
+                    <View style={styles.grabber} />
+                    <View style={{ gap: 10 }}>
+                        <Skeleton width={130} height={26} radius={999} />
+                        <Skeleton width="78%" height={30} radius={9} />
+                        <Skeleton width={120} height={28} radius={9} />
+                    </View>
+                    <View style={styles.tiles}>
+                        {[0, 1, 2].map((i) => <Skeleton key={i} height={70} radius={18} style={{ flex: 1 }} />)}
+                    </View>
+                    <View style={{ gap: 9 }}>
+                        <Skeleton width="100%" height={14} radius={7} />
+                        <Skeleton width="94%" height={14} radius={7} />
+                        <Skeleton width="62%" height={14} radius={7} />
+                    </View>
+                    <Skeleton height={48} radius={18} />
+                </View>
+                <View style={[styles.topButtons, { top: insets.top + 10 }]} pointerEvents="box-none">
+                    <TouchableOpacity style={styles.roundBtn} onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} accessibilityLabel="Back">
+                        <Ionicons name="chevron-back" size={22} color={p.text} />
+                    </TouchableOpacity>
+                </View>
+            </View>
+        );
+    }
     if (!item) {
         return (
             <View style={[styles.screen, styles.center]}>
-                {loading ? null : (
-                    <>
-                        <Ionicons name="fast-food-outline" size={44} color="#C4C4CC" />
-                        <Text style={styles.sectionTitle}>Item not found</Text>
-                        <TouchableOpacity style={styles.addBtn} onPress={() => router.back()}>
-                            <Text style={styles.addBtnText}>Go back</Text>
-                        </TouchableOpacity>
-                    </>
-                )}
+                <Ionicons name="fast-food-outline" size={44} color={p.faint} />
+                <Text style={styles.sectionTitle}>Item not found</Text>
+                <TouchableOpacity style={styles.addBtn} onPress={() => router.back()}>
+                    <Text style={styles.addBtnText}>Go back</Text>
+                </TouchableOpacity>
             </View>
         );
     }
@@ -359,7 +402,7 @@ export default function ProductDetails() {
                         )}
                         {soldOut && (
                             <View style={styles.soldOutPill}>
-                                <Ionicons name="close-circle" size={14} color="#B91C1C" />
+                                <Ionicons name="close-circle" size={14} color={p.danger} />
                                 <Text style={styles.soldOutText}>Sold out right now</Text>
                             </View>
                         )}
@@ -402,7 +445,7 @@ export default function ProductDetails() {
 
                     {/* Mission */}
                     <Animated.View entering={FadeInDown.delay(200).springify().damping(16)} style={styles.mission}>
-                        <Ionicons name="heart" size={18} color={ORANGE} />
+                        <Ionicons name="heart" size={18} color={p.orange} />
                         <Text style={styles.missionText}>{getAppConfig().texts.charityLine}</Text>
                     </Animated.View>
 
@@ -445,7 +488,7 @@ export default function ProductDetails() {
                                         {[...groups.map((g) => g.name.toLowerCase()), ...addonSections.map((s) => s.title.toLowerCase())].join(", ")}
                                     </Text>
                                 </View>
-                                <Ionicons name="chevron-down" size={18} color={GREY} />
+                                <Ionicons name="chevron-down" size={18} color={p.muted} />
                             </TouchableOpacity>
                         </Animated.View>
                     )}
@@ -506,14 +549,14 @@ export default function ProductDetails() {
             </Animated.View>
             <View style={[styles.topButtons, { top: insets.top + 10 }]} pointerEvents="box-none">
                 <TouchableOpacity style={styles.roundBtn} onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} accessibilityLabel="Back">
-                    <Ionicons name="chevron-back" size={22} color={INK} />
+                    <Ionicons name="chevron-back" size={22} color={p.text} />
                 </TouchableOpacity>
                 <View style={{ flexDirection: "row", gap: 10 }}>
                     <TouchableOpacity style={styles.roundBtn} onPress={share} accessibilityLabel="Share">
-                        <Ionicons name="share-outline" size={20} color={INK} />
+                        <Ionicons name="share-outline" size={20} color={p.text} />
                     </TouchableOpacity>
                     <TouchableOpacity style={styles.roundBtn} onPress={() => router.push("/bag")} accessibilityLabel={`Cart, ${cartCount} items`}>
-                        <Ionicons name="bag-handle-outline" size={21} color={INK} />
+                        <Ionicons name="bag-handle-outline" size={21} color={p.text} />
                         {cartCount > 0 && (
                             <View style={styles.cartBadge}><Text style={styles.cartBadgeText}>{cartCount > 99 ? "99+" : cartCount}</Text></View>
                         )}
@@ -566,7 +609,7 @@ export default function ProductDetails() {
                         onPress={() => { Haptics.selectionAsync().catch(() => {}); setQuantity((q) => Math.max(1, q - 1)); }}
                         accessibilityLabel="Decrease quantity"
                     >
-                        <Ionicons name="remove" size={18} color="#fff" />
+                        <Ionicons name="remove" size={18} color={p.onStrong} />
                     </TouchableOpacity>
                     <Text style={styles.qty}>{quantity}</Text>
                     <TouchableOpacity
@@ -574,7 +617,7 @@ export default function ProductDetails() {
                         onPress={() => { Haptics.selectionAsync().catch(() => {}); setQuantity((q) => Math.min(50, q + 1)); }}
                         accessibilityLabel="Increase quantity"
                     >
-                        <Ionicons name="add" size={18} color="#fff" />
+                        <Ionicons name="add" size={18} color={p.onStrong} />
                     </TouchableOpacity>
                 </View>
 
@@ -605,83 +648,88 @@ export default function ProductDetails() {
     );
 }
 
-const styles = StyleSheet.create({
-    screen: { flex: 1, backgroundColor: C.cream },
+/** Light keeps its exact original shade; dark gets the palette's. */
+const lt = (p: Palette, light: string, dark: string) => (p.dark ? dark : light);
+
+const makeStyles = (p: Palette) => StyleSheet.create({
+    screen: { flex: 1, backgroundColor: p.bg },
     center: { alignItems: "center", justifyContent: "center", gap: 12 },
 
-    hero: { position: "absolute", top: 0, left: 0, right: 0, height: HERO_H, backgroundColor: "#FFF3E6" },
+    hero: { position: "absolute", top: 0, left: 0, right: 0, height: HERO_H, backgroundColor: lt(p, "#FFF3E6", p.skeleton) },
     heroShade: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.06)" },
 
-    sheet: { backgroundColor: C.cream, borderTopLeftRadius: 32, borderTopRightRadius: 32, paddingHorizontal: 20, paddingTop: 10, gap: 18, minHeight: 600 },
-    grabber: { width: 44, height: 5, borderRadius: 3, backgroundColor: "#E8D9CF", alignSelf: "center", marginBottom: -4 },
+    sheet: { backgroundColor: p.bg, borderTopLeftRadius: 32, borderTopRightRadius: 32, paddingHorizontal: 20, paddingTop: 10, gap: 18, minHeight: 600 },
+    grabber: { width: 44, height: 5, borderRadius: 3, backgroundColor: lt(p, "#E8D9CF", p.line), alignSelf: "center", marginBottom: -4 },
 
     crumb: { alignSelf: "flex-start", paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999 },
     crumbText: { fontFamily: "Quicksand-Bold", fontSize: 12 },
-    name: { fontFamily: F.h, fontSize: 28, lineHeight: 33, color: INK },
+    name: { fontFamily: F.h, fontSize: 28, lineHeight: 33, color: p.text },
     priceRow: { flexDirection: "row", alignItems: "baseline", flexWrap: "wrap", gap: 8 },
-    price: { fontFamily: F.h, fontSize: 26, color: C.orangeDeep },
-    priceNote: { fontFamily: "Quicksand-SemiBold", fontSize: 13, color: GREY },
-    soldOutPill: { flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", backgroundColor: "#FDECEC", paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 },
-    soldOutText: { fontFamily: "Quicksand-Bold", fontSize: 12, color: "#B91C1C" },
+    price: { fontFamily: F.h, fontSize: 26, color: p.orangeDeep },
+    priceNote: { fontFamily: "Quicksand-SemiBold", fontSize: 13, color: p.muted },
+    soldOutPill: { flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", backgroundColor: p.dangerSoft, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 },
+    soldOutText: { fontFamily: "Quicksand-Bold", fontSize: 12, color: p.danger },
 
     tiles: { flexDirection: "row", gap: 8 },
-    tile: { flex: 1, backgroundColor: "#fff", ...cardShadow, borderRadius: 18, paddingVertical: 11, paddingHorizontal: 6, alignItems: "center", gap: 3 },
-    tileValue: { fontFamily: F.hBold, fontSize: 14, color: INK },
-    tileLabel: { fontFamily: "Quicksand-SemiBold", fontSize: 11, color: GREY },
+    tile: { flex: 1, backgroundColor: p.card, ...shadowFor(p), borderRadius: 18, paddingVertical: 11, paddingHorizontal: 6, alignItems: "center", gap: 3 },
+    tileValue: { fontFamily: F.hBold, fontSize: 14, color: p.text },
+    tileLabel: { fontFamily: "Quicksand-SemiBold", fontSize: 11, color: p.muted },
 
-    description: { fontFamily: "Quicksand-Medium", fontSize: 14.5, lineHeight: 22, color: "#4B4B55" },
-    readMore: { fontFamily: "Quicksand-Bold", fontSize: 13.5, color: ORANGE, marginTop: 4 },
+    description: { fontFamily: "Quicksand-Medium", fontSize: 14.5, lineHeight: 22, color: lt(p, "#4B4B55", p.muted) },
+    readMore: { fontFamily: "Quicksand-Bold", fontSize: 13.5, color: lt(p, p.orange, p.orangeText), marginTop: 4 },
 
-    mission: { flexDirection: "row", alignItems: "center", gap: 10, padding: 13, borderRadius: 18, backgroundColor: "#FFE9DD" },
-    missionText: { flex: 1, fontFamily: "Quicksand-Bold", fontSize: 13, color: "#9A3412" },
+    mission: { flexDirection: "row", alignItems: "center", gap: 10, padding: 13, borderRadius: 18, backgroundColor: lt(p, "#FFE9DD", p.orangeSoft) },
+    missionText: { flex: 1, fontFamily: "Quicksand-Bold", fontSize: 13, color: lt(p, "#9A3412", p.orangeText) },
 
-    makeCard: { flexDirection: "row", alignItems: "center", gap: 12, padding: 13, borderRadius: 20, backgroundColor: "#fff", ...cardShadow },
-    makeIcon: { width: 40, height: 40, borderRadius: 13, backgroundColor: ORANGE, alignItems: "center", justifyContent: "center" },
-    makeTitle: { fontFamily: F.hBold, fontSize: 16, color: INK },
-    makeText: { fontFamily: "Quicksand-SemiBold", fontSize: 12.5, color: GREY, marginTop: 1 },
+    makeCard: { flexDirection: "row", alignItems: "center", gap: 12, padding: 13, borderRadius: 20, backgroundColor: p.card, ...shadowFor(p) },
+    makeIcon: { width: 40, height: 40, borderRadius: 13, backgroundColor: p.orange, alignItems: "center", justifyContent: "center" },
+    makeTitle: { fontFamily: F.hBold, fontSize: 16, color: p.text },
+    makeText: { fontFamily: "Quicksand-SemiBold", fontSize: 12.5, color: p.muted, marginTop: 1 },
 
     steps: { gap: 26, marginTop: 10 },
     addonGrid: { gap: 8 },
-    addon: { minHeight: 62, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 12, paddingVertical: 11, borderRadius: 18, borderWidth: 1.5, borderColor: "transparent", backgroundColor: "#fff", ...cardShadow },
-    addonOn: { borderColor: ORANGE, backgroundColor: C.orangeSoft },
-    addonIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: "#FFF1EA", alignItems: "center", justifyContent: "center" },
-    addonName: { fontFamily: "Quicksand-Bold", fontSize: 14.5, lineHeight: 19, color: INK },
-    addonPrice: { fontFamily: "Quicksand-Bold", fontSize: 12.5, color: "#C2410C", marginTop: 2 },
-    addonLine: { fontFamily: "Quicksand-SemiBold", fontSize: 12, color: "#2F7A55", marginTop: 1 },
-    check: { width: 22, height: 22, borderRadius: 7, borderWidth: 2, borderColor: "#D6D6DD", alignItems: "center", justifyContent: "center" },
-    checkOn: { backgroundColor: ORANGE, borderColor: ORANGE },
+    addon: { minHeight: 62, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 12, paddingVertical: 11, borderRadius: 18, borderWidth: 1.5, borderColor: "transparent", backgroundColor: p.card, ...shadowFor(p) },
+    addonOn: { borderColor: p.orange, backgroundColor: p.orangeSoft },
+    addonIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: lt(p, "#FFF1EA", p.orangeSoft), alignItems: "center", justifyContent: "center" },
+    addonName: { fontFamily: "Quicksand-Bold", fontSize: 14.5, lineHeight: 19, color: p.text },
+    addonPrice: { fontFamily: "Quicksand-Bold", fontSize: 12.5, color: p.orangeText, marginTop: 2 },
+    addonFree: { color: lt(p, "#2F9B65", p.green) },
+    addonLine: { fontFamily: "Quicksand-SemiBold", fontSize: 12, color: lt(p, "#2F7A55", p.green), marginTop: 1 },
+    check: { width: 22, height: 22, borderRadius: 7, borderWidth: 2, borderColor: lt(p, "#D6D6DD", p.faint), alignItems: "center", justifyContent: "center" },
+    checkOn: { backgroundColor: p.orange, borderColor: p.orange },
 
-    summary: { backgroundColor: "#fff", ...cardShadow, borderRadius: 20, padding: 14, gap: 4 },
-    summaryLabel: { fontFamily: "Quicksand-Bold", fontSize: 11.5, letterSpacing: 0.8, color: GREY, marginBottom: 2 },
-    summaryLine: { fontFamily: "Quicksand-Bold", fontSize: 13.5, color: INK },
+    summary: { backgroundColor: p.card, ...shadowFor(p), borderRadius: 20, padding: 14, gap: 4 },
+    summaryLabel: { fontFamily: "Quicksand-Bold", fontSize: 11.5, letterSpacing: 0.8, color: p.muted, marginBottom: 2 },
+    summaryLine: { fontFamily: "Quicksand-Bold", fontSize: 13.5, color: p.text },
 
     sectionHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-    sectionTitle: { fontFamily: F.h, fontSize: 20, color: INK },
+    sectionTitle: { fontFamily: F.h, fontSize: 20, color: p.text },
 
-    similar: { width: 150, padding: 6, paddingBottom: 10, borderRadius: 22, backgroundColor: "#fff", ...cardShadow, marginBottom: 10 },
-    similarPhoto: { width: "100%", height: 110, borderRadius: 17, overflow: "hidden", backgroundColor: "#FFF3E6" },
-    similarName: { fontFamily: "Quicksand-Bold", fontSize: 13, color: INK, marginTop: 8, marginHorizontal: 4, minHeight: 34 },
-    similarPrice: { fontFamily: F.h, fontSize: 15, color: INK, marginTop: 2, marginHorizontal: 4 },
+    similar: { width: 150, padding: 6, paddingBottom: 10, borderRadius: 22, backgroundColor: p.card, ...shadowFor(p), marginBottom: 10 },
+    similarPhoto: { width: "100%", height: 110, borderRadius: 17, overflow: "hidden", backgroundColor: lt(p, "#FFF3E6", p.skeleton) },
+    similarName: { fontFamily: "Quicksand-Bold", fontSize: 13, color: p.text, marginTop: 8, marginHorizontal: 4, minHeight: 34 },
+    similarPrice: { fontFamily: F.h, fontSize: 15, color: p.text, marginTop: 2, marginHorizontal: 4 },
 
     topBarBg: {
-        position: "absolute", top: 0, left: 0, right: 0, backgroundColor: C.cream, alignItems: "center",
-        borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "#E6E6EA",
+        position: "absolute", top: 0, left: 0, right: 0, backgroundColor: p.bg, alignItems: "center",
+        borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: lt(p, "#E6E6EA", p.line),
     },
-    topBarTitle: { fontFamily: F.hBold, fontSize: 17, color: INK, maxWidth: SCREEN_W - 180 },
+    topBarTitle: { fontFamily: F.hBold, fontSize: 17, color: p.text, maxWidth: SCREEN_W - 180 },
     topButtons: { position: "absolute", left: 16, right: 16, flexDirection: "row", justifyContent: "space-between" },
     roundBtn: {
-        width: 44, height: 44, borderRadius: 15, backgroundColor: "#fff", alignItems: "center", justifyContent: "center",
+        width: 44, height: 44, borderRadius: 15, backgroundColor: p.card, alignItems: "center", justifyContent: "center",
         shadowColor: "#000", shadowOpacity: 0.15, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 4,
     },
     cartBadge: {
         position: "absolute", top: -4, right: -4, minWidth: 18, height: 18, paddingHorizontal: 4, borderRadius: 9,
-        backgroundColor: ORANGE, borderWidth: 2, borderColor: "#fff", alignItems: "center", justifyContent: "center",
+        backgroundColor: p.orange, borderWidth: 2, borderColor: p.card, alignItems: "center", justifyContent: "center",
     },
     cartBadgeText: { fontFamily: "Quicksand-Bold", fontSize: 9.5, color: "#fff" },
 
     snack: {
         position: "absolute", left: 16, right: 16, flexDirection: "row", alignItems: "center", gap: 12,
-        backgroundColor: INK, borderRadius: 18, paddingHorizontal: 16, paddingVertical: 13,
+        backgroundColor: SNACK_INK, borderRadius: 18, paddingHorizontal: 16, paddingVertical: 13,
+        borderWidth: p.dark ? StyleSheet.hairlineWidth : 0, borderColor: p.line,
         shadowColor: "#000", shadowOpacity: 0.25, shadowRadius: 14, shadowOffset: { width: 0, height: 8 }, elevation: 10,
     },
     snackTick: { width: 30, height: 30, borderRadius: 15, backgroundColor: "#2F9B65", alignItems: "center", justifyContent: "center" },
@@ -691,31 +739,32 @@ const styles = StyleSheet.create({
 
     bottomBar: {
         position: "absolute", left: 0, right: 0, bottom: 0, flexDirection: "row", alignItems: "center", gap: COMPACT ? 10 : 12,
-        paddingHorizontal: COMPACT ? 16 : 20, paddingTop: 12, backgroundColor: "#fff", borderTopLeftRadius: 26, borderTopRightRadius: 26,
-        borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: "#E6E6EA",
+        paddingHorizontal: COMPACT ? 16 : 20, paddingTop: 12, backgroundColor: p.card, borderTopLeftRadius: 26, borderTopRightRadius: 26,
+        borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: lt(p, "#E6E6EA", p.line),
         shadowColor: "#000", shadowOpacity: 0.06, shadowRadius: 12, shadowOffset: { width: 0, height: -4 }, elevation: 12,
     },
-    stepper: { flexDirection: "row", alignItems: "center", gap: COMPACT ? 6 : 10, backgroundColor: INK, borderRadius: 18, padding: 4 },
+    stepper: { flexDirection: "row", alignItems: "center", gap: COMPACT ? 6 : 10, backgroundColor: p.strong, borderRadius: 18, padding: 4 },
     stepBtn: { width: COMPACT ? 36 : 40, height: COMPACT ? 36 : 40, borderRadius: 14, backgroundColor: "rgba(255,255,255,0.12)", alignItems: "center", justifyContent: "center" },
-    stepBtnPlus: { backgroundColor: ORANGE },
-    qty: { minWidth: 16, textAlign: "center", fontFamily: F.h, fontSize: 18, color: "#fff" },
+    // On dark the stepper itself is orange, so its + is a lighter tint instead of a second orange.
+    stepBtnPlus: { backgroundColor: lt(p, p.orange, "rgba(255,255,255,0.26)") },
+    qty: { minWidth: 16, textAlign: "center", fontFamily: F.h, fontSize: 18, color: p.onStrong },
     addBtn: {
         flexDirection: "row", alignItems: "center", justifyContent: "center", gap: COMPACT ? 6 : 8, minHeight: 56, borderRadius: 20,
-        backgroundColor: ORANGE, paddingHorizontal: COMPACT ? 12 : 16, paddingVertical: 6,
-        shadowColor: ORANGE, shadowOpacity: 0.35, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, elevation: 4,
+        backgroundColor: p.orange, paddingHorizontal: COMPACT ? 12 : 16, paddingVertical: 6,
+        shadowColor: p.orange, shadowOpacity: 0.35, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, elevation: 4,
     },
-    addBtnNeedsChoice: { backgroundColor: INK, shadowColor: INK, shadowOpacity: 0.2 },
-    addBtnOff: { backgroundColor: "#B4B5C0", shadowOpacity: 0 },
+    addBtnNeedsChoice: { backgroundColor: p.strong, shadowColor: p.strong, shadowOpacity: 0.2 },
+    addBtnOff: { backgroundColor: lt(p, "#B4B5C0", p.line), shadowOpacity: 0 },
     addBtnText: { fontFamily: F.hBold, fontSize: 16, color: "#fff", flexShrink: 1 },
     addBtnBody: { flexShrink: 1, alignItems: "center" },
     addBtnLabel: { fontSize: COMPACT ? 14 : 15, lineHeight: COMPACT ? 18 : 19, textAlign: "center" },
-    addBtnSub: { fontFamily: "Quicksand-SemiBold", fontSize: 11, color: "#C9CBD6", marginTop: 1 },
+    addBtnSub: { fontFamily: "Quicksand-SemiBold", fontSize: 11, color: lt(p, "#C9CBD6", "rgba(255,255,255,0.82)"), marginTop: 1 },
     waBtn: { width: 56, height: 56, borderRadius: 28, backgroundColor: "#1FA855", alignItems: "center", justifyContent: "center" },
-    enqCard: { borderRadius: 22, padding: 16, gap: 12, backgroundColor: "#FFF8F4", borderWidth: 1, borderColor: "#FFE1D3" },
-    enqEyebrow: { fontFamily: "Quicksand-Bold", fontSize: 11, letterSpacing: 1.3, color: GREY },
+    enqCard: { borderRadius: 22, padding: 16, gap: 12, backgroundColor: lt(p, "#FFF8F4", p.card), borderWidth: 1, borderColor: lt(p, "#FFE1D3", p.line) },
+    enqEyebrow: { fontFamily: "Quicksand-Bold", fontSize: 11, letterSpacing: 1.3, color: p.muted },
     enqRow: { flexDirection: "row", gap: 12 },
-    enqIcon: { width: 32, height: 32, borderRadius: 11, backgroundColor: "#fff", alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "#FFE1D3" },
-    enqLine: { flex: 1, width: 2, backgroundColor: "#FFD9C8", marginTop: 4 },
-    enqTitle: { fontFamily: "Quicksand-Bold", fontSize: 14.5, color: INK },
-    enqText: { fontFamily: "Quicksand-Medium", fontSize: 13, color: GREY, marginTop: 1 },
+    enqIcon: { width: 32, height: 32, borderRadius: 11, backgroundColor: lt(p, "#fff", p.field), alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: lt(p, "#FFE1D3", p.line) },
+    enqLine: { flex: 1, width: 2, backgroundColor: lt(p, "#FFD9C8", p.line), marginTop: 4 },
+    enqTitle: { fontFamily: "Quicksand-Bold", fontSize: 14.5, color: p.text },
+    enqText: { fontFamily: "Quicksand-Medium", fontSize: 13, color: p.muted, marginTop: 1 },
 });

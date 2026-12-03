@@ -1,5 +1,8 @@
 import { useState } from "react";
+import { View } from "react-native";
 import { Image } from "expo-image";
+
+import Skeleton from "@/components/Skeleton";
 
 import { thumbUrl } from "@/lib/images";
 
@@ -38,9 +41,15 @@ const ProductImage = ({ imageUrl, resizeMode = "contain", priority = "normal", s
 
     const preferred = size === "full" ? imageUrl : small;
     const uri = !imageUrl || level >= 2 ? null : level === 1 ? imageUrl : preferred;
+    // A breathing skeleton shows until the photo arrives (instant for photos already on the phone).
+    const [loaded, setLoaded] = useState<string | null>(null);
+    const waiting = !!uri && loaded !== uri;
 
     return (
+        <View style={{ width: "100%", height: "100%" }}>
+        {waiting && <Skeleton width="100%" height="100%" radius={0} style={{ position: "absolute" }} />}
         <Image
+            onLoad={() => setLoaded(uri ?? null)}
             source={uri ? { uri } : FALLBACK}
             placeholder={size === "full" && small && small !== imageUrl && uri ? { uri: small } : undefined}
             placeholderContentFit={resizeMode}
@@ -58,6 +67,7 @@ const ProductImage = ({ imageUrl, resizeMode = "contain", priority = "normal", s
                 setFailed({ url: imageUrl, level: Math.max(level, next) });
             }}
         />
+        </View>
     );
 };
 

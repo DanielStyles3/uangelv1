@@ -7,6 +7,10 @@ import type { Tabs } from "expo-router";
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from "react-native-reanimated";
 
 import { useCartStore } from "@/store/cart.store";
+import { LIGHT, Palette, useAppPalette } from "@/lib/theme";
+
+/** Tabs whose screens follow the customer's light/dark choice (the others are always light). */
+const THEMED_TABS = new Set(["index", "cart"]);
 
 const ORANGE = "#FD652A";
 const INACTIVE = "#8A8A94";
@@ -23,8 +27,8 @@ const ICONS: Record<string, { active: IconName; inactive: IconName; label: strin
     profile: { active: "person",       inactive: "person-outline",       label: "Profile" },
 };
 
-const TabButton = ({ name, focused, onPress, onLongPress, badge }: {
-    name: string; focused: boolean; onPress: () => void; onLongPress: () => void; badge?: number;
+const TabButton = ({ name, focused, onPress, onLongPress, badge, p }: {
+    name: string; focused: boolean; onPress: () => void; onLongPress: () => void; badge?: number; p: Palette;
 }) => {
     const meta = ICONS[name] ?? { active: "ellipse", inactive: "ellipse-outline", label: name };
     const scale = useSharedValue(1);
@@ -47,14 +51,14 @@ const TabButton = ({ name, focused, onPress, onLongPress, badge }: {
             accessibilityLabel={badge ? `${meta.label}, ${badge} items` : meta.label}
         >
             <Animated.View style={iconStyle}>
-                <Ionicons name={focused ? meta.active : meta.inactive} size={24} color={focused ? ORANGE : INACTIVE} />
+                <Ionicons name={focused ? meta.active : meta.inactive} size={24} color={focused ? p.orange : p.dark ? p.faint : INACTIVE} />
                 {badge ? (
-                    <View style={styles.badge}>
+                    <View style={[styles.badge, { borderColor: p.card }]}>
                         <Text style={styles.badgeText}>{badge > 99 ? "99+" : badge}</Text>
                     </View>
                 ) : null}
             </Animated.View>
-            <Text style={[styles.label, { color: focused ? ORANGE : INACTIVE, fontFamily: focused ? "Quicksand-Bold" : "Quicksand-SemiBold" }]}>
+            <Text style={[styles.label, { color: focused ? p.orange : p.dark ? p.faint : INACTIVE, fontFamily: focused ? "Quicksand-Bold" : "Quicksand-SemiBold" }]}>
                 {meta.label}
             </Text>
         </Pressable>
@@ -68,6 +72,8 @@ const TabButton = ({ name, focused, onPress, onLongPress, badge }: {
  */
 const TabBar = ({ state, emitter, navigateToTab }: TabBarProps) => {
     const insets = useSafeAreaInsets();
+    const themed = useAppPalette();
+    const p = THEMED_TABS.has(state.routes[state.index]?.name) ? themed : LIGHT;
     const cartCount = useCartStore((s) => s.items.reduce((sum, i) => sum + i.quantity, 0));
     const [width, setWidth] = useState(0);
     const tabWidth = width / state.routes.length;
@@ -80,8 +86,8 @@ const TabBar = ({ state, emitter, navigateToTab }: TabBarProps) => {
     const indicatorStyle = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
 
     return (
-        <View style={[styles.bar, { paddingBottom: Math.max(insets.bottom, 8) }]} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
-            {width > 0 && <Animated.View style={[styles.indicator, indicatorStyle]} />}
+        <View style={[styles.bar, { paddingBottom: Math.max(insets.bottom, 8), backgroundColor: p.card, borderTopColor: p.dark ? p.line : "#E6E6EA" }]} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
+            {width > 0 && <Animated.View style={[styles.indicator, indicatorStyle, { backgroundColor: p.orange }]} />}
 
             {state.routes.map((route, index) => {
                 const focused = state.index === index;
@@ -99,6 +105,7 @@ const TabBar = ({ state, emitter, navigateToTab }: TabBarProps) => {
                         onPress={onPress}
                         onLongPress={onLongPress}
                         badge={route.name === "cart" && cartCount > 0 ? cartCount : undefined}
+                        p={p}
                     />
                 );
             })}

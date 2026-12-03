@@ -6,7 +6,7 @@ import * as Haptics from "expo-haptics";
 import Animated, { FadeIn, FadeOut, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withSequence, withSpring, withTiming } from "react-native-reanimated";
 
 import { getProductsNeedingChoices } from "@/lib/api";
-import { C, F, orangeGlow } from "@/lib/theme";
+import { C, F, orangeGlow, useTheme } from "@/lib/theme";
 import { useCartStore } from "@/store/cart.store";
 
 type Product = { id: string; name: string; price: number | string; image_url?: string | null; emoji?: string | null };
@@ -25,6 +25,7 @@ export default function QuickAdd({ item, size = 38 }: { item: Product; size?: nu
     const addItem = useCartStore((s) => s.addItem);
     const decreaseQty = useCartStore((s) => s.decreaseQty);
 
+    const p = useTheme();
     const reduce = useReducedMotion();
     const scale = useSharedValue(1);
     const prev = useRef(qty);
@@ -60,7 +61,7 @@ export default function QuickAdd({ item, size = 38 }: { item: Product; size?: nu
                     </TouchableOpacity>
                 </Animated.View>
             ) : (
-                <Animated.View key="pill" entering={appear} exiting={leave} style={[styles.pill, { height: size, borderRadius: r }]}>
+                <Animated.View key="pill" entering={appear} exiting={leave} style={[styles.pill, { height: size, borderRadius: r, backgroundColor: p.strong }]}>
                     <TouchableOpacity onPress={less} hitSlop={6} style={[styles.btn, { height: size }]} accessibilityRole="button"
                         accessibilityLabel={qty === 1 ? `Remove ${item.name}` : `One less ${item.name}`}>
                         <Ionicons name={qty === 1 ? "trash-outline" : "remove"} size={15} color="#fff" />

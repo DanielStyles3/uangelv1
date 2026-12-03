@@ -9,20 +9,23 @@ import { uploadOrderPhoto } from "@/lib/api";
 import { cleanOptionName, optionColour, RAINBOW, rainbowBands } from "@/lib/colours";
 import { formatNaira } from "@/lib/format";
 import { notify } from "@/lib/notice";
+import { Palette, useTheme, useThemedStyles } from "@/lib/theme";
 import { CartCustomization, OptionGroup } from "@/type";
 
-const ORANGE = "#FD652A";
-const INK = "#181C2E";
+/** Light keeps its exact original shade; dark gets the palette's. */
+const lt = (p: Palette, light: string, dark: string) => (p.dark ? dark : light);
 
 /** A round colour sample; rainbow is drawn as stripes. */
-const Swatch = ({ colour, size }: { colour: string; size: number }) =>
-    colour === RAINBOW ? (
+const Swatch = ({ colour, size }: { colour: string; size: number }) => {
+    const styles = useThemedStyles(makeStyles);
+    return colour === RAINBOW ? (
         <View style={[styles.swatchBase, { width: size, height: size, borderRadius: size / 2, flexDirection: 'row' }]}>
             {rainbowBands.map((c) => <View key={c} style={{ flex: 1, backgroundColor: c }} />)}
         </View>
     ) : (
         <View style={[styles.swatchBase, { width: size, height: size, borderRadius: size / 2, backgroundColor: colour }]} />
     );
+};
 
 /**
  * What the customer has chosen: option value per 'single' group; typed answer per 'text' / 'number' /
@@ -130,7 +133,10 @@ export const answersToCart = (groups: OptionGroup[], a: OptionAnswers): CartCust
  * Numbered step header. The title wraps to as many lines as it needs; the Required / Optional
  * badge (and the chosen value, if given) sit on their own line under it so they never squeeze it.
  */
-export const StepHeader = ({ step, title, required, right }: { step: number; title: string; required?: boolean; right?: string }) => (
+export const StepHeader = ({ step, title, required, right }: { step: number; title: string; required?: boolean; right?: string }) => {
+    const p = useTheme();
+    const styles = useThemedStyles(makeStyles);
+    return (
     <View style={styles.head}>
         <View style={styles.stepDot}><Text style={styles.stepNum}>{step}</Text></View>
         <View style={styles.headBody}>
@@ -146,7 +152,7 @@ export const StepHeader = ({ step, title, required, right }: { step: number; tit
                     {required === false && <Text style={styles.optional}>Optional</Text>}
                     {right ? (
                         <View style={styles.rightPill}>
-                            <Ionicons name="checkmark" size={12} color="#C2410C" />
+                            <Ionicons name="checkmark" size={12} color={p.orangeText} />
                             <Text style={styles.right}>{right}</Text>
                         </View>
                     ) : null}
@@ -154,10 +160,13 @@ export const StepHeader = ({ step, title, required, right }: { step: number; tit
             ) : null}
         </View>
     </View>
-);
+    );
+};
 
 /** A picture the customer attaches (a design to copy): pick from the gallery, uploaded straight away. */
 const PhotoField = ({ url, onChange, hint }: { url: string; onChange: (url: string) => void; hint?: string | null }) => {
+    const p = useTheme();
+    const styles = useThemedStyles(makeStyles);
     const [busy, setBusy] = useState(false);
     const pickPhoto = async () => {
         try {
@@ -181,14 +190,14 @@ const PhotoField = ({ url, onChange, hint }: { url: string; onChange: (url: stri
                     <TouchableOpacity onPress={pickPhoto} hitSlop={6}><Text style={styles.photoLink}>Change</Text></TouchableOpacity>
                 </View>
                 <TouchableOpacity onPress={() => onChange('')} style={styles.photoRemove} accessibilityLabel="Remove the photo">
-                    <Ionicons name="trash-outline" size={18} color="#B91C1C" />
+                    <Ionicons name="trash-outline" size={18} color={p.danger} />
                 </TouchableOpacity>
             </View>
         );
     }
     return (
         <TouchableOpacity onPress={pickPhoto} disabled={busy} activeOpacity={0.85} style={styles.photoBox} accessibilityRole="button" accessibilityLabel="Add a photo">
-            {busy ? <ActivityIndicator color={ORANGE} /> : <Ionicons name="camera-outline" size={24} color="#C2410C" />}
+            {busy ? <ActivityIndicator color={p.orange} /> : <Ionicons name="camera-outline" size={24} color={p.orangeText} />}
             <Text style={styles.photoTitle}>{busy ? 'Adding your photo…' : 'Add a photo'}</Text>
             {!busy && hint ? <Text style={styles.rowHint}>{hint}</Text> : null}
         </TouchableOpacity>
@@ -212,6 +221,8 @@ export default function ProductOptions({ groups, answers, onChange, startStep = 
     /** Price on request (wedding cakes): show the choices without any prices. */
     hidePrices?: boolean;
 }) {
+    const p = useTheme();
+    const styles = useThemedStyles(makeStyles);
     if (!groups.length) return null;
 
     /** Extra cost of a choice; always 0 when prices are hidden. */
@@ -263,7 +274,7 @@ export default function ProductOptions({ groups, answers, onChange, startStep = 
                                     // Digits only, never longer than the biggest number the bakers make.
                                     onChangeText={(t) => type(g.id, t.replace(/\D/g, '').slice(0, maxDigits))}
                                     placeholder={g.placeholder || (maxDigits > 1 ? 'e.g. 5 or 25' : 'e.g. 5')}
-                                    placeholderTextColor="#B5B5BF"
+                                    placeholderTextColor={lt(p, "#B5B5BF", p.faint)}
                                     keyboardType="number-pad"
                                     maxLength={maxDigits}
                                     style={styles.numberInput}
@@ -271,7 +282,7 @@ export default function ProductOptions({ groups, answers, onChange, startStep = 
                                 />
                             </View>
                             {typed ? (
-                                <Text style={[styles.numberNote, !tier && { color: '#B91C1C' }]}>
+                                <Text style={[styles.numberNote, !tier && { color: p.danger }]}>
                                     {tier
                                         ? `${typed} → ${cakesLabel(typed.length)}${extra(tier.price) ? ` · +${formatNaira(extra(tier.price))}` : ''}`
                                         : `We make numbers up to ${maxDigits} digit${maxDigits === 1 ? '' : 's'}`}
@@ -307,12 +318,12 @@ export default function ProductOptions({ groups, answers, onChange, startStep = 
                         <View key={g.id} style={styles.group}>
                             <StepHeader step={step} title={g.name} required={g.required} />
                             <View style={[styles.inputRow, multi && styles.inputRowMulti]}>
-                                <Ionicons name="create-outline" size={20} color="#878787" style={multi ? { marginTop: 1 } : undefined} />
+                                <Ionicons name="create-outline" size={20} color={lt(p, "#878787", p.faint)} style={multi ? { marginTop: 1 } : undefined} />
                                 <TextInput
                                     value={value}
                                     onChangeText={(t) => type(g.id, long ? t : t.replace(/\n/g, ' '))}
                                     placeholder={g.placeholder ?? ''}
-                                    placeholderTextColor="#A0A0AB"
+                                    placeholderTextColor={lt(p, "#A0A0AB", p.faint)}
                                     maxLength={max}
                                     multiline={multi}
                                     submitBehavior={multi && !long ? 'blurAndSubmit' : undefined}
@@ -322,7 +333,7 @@ export default function ProductOptions({ groups, answers, onChange, startStep = 
                                 />
                             </View>
                             {g.max_length ? (
-                                <Text style={[styles.count, value.length >= g.max_length && { color: '#C2410C' }]}>
+                                <Text style={[styles.count, value.length >= g.max_length && { color: p.orangeText }]}>
                                     {value.length}/{g.max_length}
                                 </Text>
                             ) : null}
@@ -385,7 +396,7 @@ export default function ProductOptions({ groups, answers, onChange, startStep = 
                                                 </View>
                                                 {v.hint ? <Text style={styles.rowHint}>{v.hint}</Text> : null}
                                                 {hidePrices ? null : (
-                                                    <Text style={[styles.qtyPrice, !each && { color: '#2F7A55' }]}>
+                                                    <Text style={[styles.qtyPrice, !each && styles.qtyFree]}>
                                                         {each ? `+${formatNaira(each)} each` : 'Free'}
                                                         {each && n > 1 ? `  ·  ${n} × ${formatNaira(each)} = ${formatNaira(each * n)}` : ''}
                                                     </Text>
@@ -452,8 +463,8 @@ export default function ProductOptions({ groups, answers, onChange, startStep = 
                                             onPress={() => { Haptics.selectionAsync().catch(() => {}); type(g.id, on && !g.required ? '' : x); }}
                                             style={[styles.yesno, on && styles.cardOn]}
                                             accessibilityRole="radio" accessibilityState={{ checked: on }}>
-                                            <Ionicons name={x === 'Yes' ? 'checkmark-circle-outline' : 'close-circle-outline'} size={19} color={on ? '#C2410C' : '#5B5B66'} />
-                                            <Text style={[styles.yesnoText, on && { color: '#9A3412' }]}>{x}</Text>
+                                            <Ionicons name={x === 'Yes' ? 'checkmark-circle-outline' : 'close-circle-outline'} size={19} color={on ? p.orangeText : lt(p, '#5B5B66', p.muted)} />
+                                            <Text style={[styles.yesnoText, on && styles.yesnoTextOn]}>{x}</Text>
                                         </TouchableOpacity>
                                     );
                                 })}
@@ -476,7 +487,7 @@ export default function ProductOptions({ groups, answers, onChange, startStep = 
                                             <View style={[styles.swatchRing, on && styles.swatchRingOn]}>
                                                 <Swatch colour={v.colour!} size={40} />
                                             </View>
-                                            <Text style={[styles.swatchName, on && { color: INK }]}>{v.name}</Text>
+                                            <Text style={[styles.swatchName, on && { color: p.text }]}>{v.name}</Text>
                                             {extra(v.price) ? <Text style={styles.swatchPrice}>+{formatNaira(extra(v.price))}</Text> : null}
                                         </TouchableOpacity>
                                     );
@@ -554,79 +565,88 @@ export default function ProductOptions({ groups, answers, onChange, startStep = 
     );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (p: Palette) => {
+    const border = lt(p, '#E4E4EA', p.line);
+    const grey = lt(p, '#5B5B66', p.muted);
+    const faint = lt(p, '#8A8A94', p.faint);
+    const tint = lt(p, '#FFF4EE', p.orangeSoft);
+    const inputBg = lt(p, '#F5F5F7', p.field);
+    return StyleSheet.create({
     group: { gap: 12 },
     head: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
     headBody: { flex: 1, minWidth: 0, gap: 5 },
-    stepDot: { width: 26, height: 26, borderRadius: 13, backgroundColor: INK, alignItems: 'center', justifyContent: 'center', marginTop: -1 },
-    stepNum: { fontFamily: 'Quicksand-Bold', fontSize: 13, color: '#fff' },
-    title: { fontFamily: 'Quicksand-Bold', fontSize: 17, lineHeight: 23, color: INK },
+    stepDot: { width: 26, height: 26, borderRadius: 13, backgroundColor: p.strong, alignItems: 'center', justifyContent: 'center', marginTop: -1 },
+    stepNum: { fontFamily: 'Quicksand-Bold', fontSize: 13, color: p.onStrong },
+    title: { fontFamily: 'Quicksand-Bold', fontSize: 17, lineHeight: 23, color: p.text },
     metaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
     badge: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999 },
-    badgeReq: { backgroundColor: '#FFF1EA' },
-    badgeDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: ORANGE },
+    badgeReq: { backgroundColor: lt(p, '#FFF1EA', p.orangeSoft) },
+    badgeDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: p.orange },
     badgeText: { fontFamily: 'Quicksand-Bold', fontSize: 11.5 },
-    badgeTextReq: { color: '#C2410C' },
-    optional: { fontFamily: 'Quicksand-SemiBold', fontSize: 12.5, color: '#8A8A94' },
+    badgeTextReq: { color: p.orangeText },
+    optional: { fontFamily: 'Quicksand-SemiBold', fontSize: 12.5, color: faint },
     rightPill: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1 },
-    right: { flexShrink: 1, fontFamily: 'Quicksand-Bold', fontSize: 12.5, color: '#C2410C' },
+    right: { flexShrink: 1, fontFamily: 'Quicksand-Bold', fontSize: 12.5, color: p.orangeText },
 
     cardGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 9 },
-    card: { minHeight: 88, borderRadius: 18, borderWidth: 1.5, borderColor: '#E4E4EA', backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10, paddingTop: 18, paddingBottom: 12, gap: 3 },
-    cardOn: { borderWidth: 2, borderColor: ORANGE, backgroundColor: '#FFF4EE' },
-    cardTick: { position: 'absolute', top: 6, right: 6, width: 18, height: 18, borderRadius: 9, backgroundColor: ORANGE, alignItems: 'center', justifyContent: 'center' },
-    cardName: { flexShrink: 1, fontFamily: 'Quicksand-Bold', fontSize: 15, lineHeight: 19, color: INK, textAlign: 'center' },
-    cardHint: { fontFamily: 'Quicksand-SemiBold', fontSize: 11.5, lineHeight: 15, color: '#5B5B66', textAlign: 'center' },
-    cardPrice: { fontFamily: 'Quicksand-Bold', fontSize: 12.5, color: '#C2410C', marginTop: 1 },
+    card: { minHeight: 88, borderRadius: 18, borderWidth: 1.5, borderColor: border, backgroundColor: p.card, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10, paddingTop: 18, paddingBottom: 12, gap: 3 },
+    cardOn: { borderWidth: 2, borderColor: p.orange, backgroundColor: tint },
+    cardTick: { position: 'absolute', top: 6, right: 6, width: 18, height: 18, borderRadius: 9, backgroundColor: p.orange, alignItems: 'center', justifyContent: 'center' },
+    cardName: { flexShrink: 1, fontFamily: 'Quicksand-Bold', fontSize: 15, lineHeight: 19, color: p.text, textAlign: 'center' },
+    cardHint: { fontFamily: 'Quicksand-SemiBold', fontSize: 11.5, lineHeight: 15, color: grey, textAlign: 'center' },
+    cardPrice: { fontFamily: 'Quicksand-Bold', fontSize: 12.5, color: p.orangeText, marginTop: 1 },
 
     list: { gap: 8 },
-    row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 58, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 16, borderWidth: 1.5, borderColor: '#E4E4EA', backgroundColor: '#fff' },
-    rowOn: { borderColor: ORANGE, backgroundColor: '#FFF4EE' },
-    radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: '#C9C9D1', alignItems: 'center', justifyContent: 'center' },
-    radioOn: { borderColor: ORANGE },
-    radioDot: { width: 11, height: 11, borderRadius: 6, backgroundColor: ORANGE },
+    row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 58, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 16, borderWidth: 1.5, borderColor: border, backgroundColor: p.card },
+    rowOn: { borderColor: p.orange, backgroundColor: tint },
+    radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: lt(p, '#C9C9D1', p.faint), alignItems: 'center', justifyContent: 'center' },
+    radioOn: { borderColor: p.orange },
+    radioDot: { width: 11, height: 11, borderRadius: 6, backgroundColor: p.orange },
     rowBody: { flex: 1, minWidth: 0, gap: 2 },
     rowNameLine: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-    rowName: { flex: 1, fontFamily: 'Quicksand-Bold', fontSize: 15, lineHeight: 20, color: INK },
-    rowHint: { fontFamily: 'Quicksand-SemiBold', fontSize: 12, lineHeight: 16, color: '#5B5B66' },
-    rowPrice: { fontFamily: 'Quicksand-Bold', fontSize: 13.5, color: '#C2410C', textAlign: 'right' },
-    rowPriceFree: { color: '#8A8A94' },
+    rowName: { flex: 1, fontFamily: 'Quicksand-Bold', fontSize: 15, lineHeight: 20, color: p.text },
+    rowHint: { fontFamily: 'Quicksand-SemiBold', fontSize: 12, lineHeight: 16, color: grey },
+    rowPrice: { fontFamily: 'Quicksand-Bold', fontSize: 13.5, color: p.orangeText, textAlign: 'right' },
+    rowPriceFree: { color: faint },
 
     swatchRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: 10 },
     swatchItem: { width: 70, alignItems: 'center', gap: 6 },
     swatchRing: { width: 54, height: 54, borderRadius: 27, borderWidth: 3, borderColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
-    swatchRingOn: { borderColor: ORANGE },
-    swatchBase: { borderWidth: 1, borderColor: 'rgba(0,0,0,0.12)', overflow: 'hidden' },
+    swatchRingOn: { borderColor: p.orange },
+    swatchBase: { borderWidth: 1, borderColor: lt(p, 'rgba(0,0,0,0.12)', 'rgba(255,255,255,0.18)'), overflow: 'hidden' },
     cardNameRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
-    swatchName: { fontFamily: 'Quicksand-Bold', fontSize: 11.5, color: '#5B5B66', textAlign: 'center' },
-    swatchPrice: { fontFamily: 'Quicksand-Bold', fontSize: 11, color: '#C2410C' },
+    swatchName: { fontFamily: 'Quicksand-Bold', fontSize: 11.5, color: grey, textAlign: 'center' },
+    swatchPrice: { fontFamily: 'Quicksand-Bold', fontSize: 11, color: p.orangeText },
 
-    inputRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 54, borderRadius: 16, backgroundColor: '#F5F5F7', borderWidth: 1.5, borderColor: '#ECECF0', paddingHorizontal: 14 },
+    inputRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 54, borderRadius: 16, backgroundColor: inputBg, borderWidth: 1.5, borderColor: lt(p, '#ECECF0', p.line), paddingHorizontal: 14 },
     inputRowMulti: { alignItems: 'flex-start', paddingTop: 13, paddingBottom: 3 },
-    input: { flex: 1, minWidth: 0, fontFamily: 'Quicksand-SemiBold', fontSize: 16, color: INK, paddingVertical: 12 },
+    input: { flex: 1, minWidth: 0, fontFamily: 'Quicksand-SemiBold', fontSize: 16, color: p.text, paddingVertical: 12 },
     inputMulti: { minHeight: 48, paddingTop: 0, paddingBottom: 10, lineHeight: 22, textAlignVertical: 'top' },
-    count: { alignSelf: 'flex-end', marginTop: -6, fontFamily: 'Quicksand-SemiBold', fontSize: 12, color: '#8A8A94' },
+    count: { alignSelf: 'flex-end', marginTop: -6, fontFamily: 'Quicksand-SemiBold', fontSize: 12, color: faint },
 
-    numberBox: { height: 84, borderRadius: 20, backgroundColor: '#F5F5F7', borderWidth: 2, borderColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
-    numberBoxOn: { borderColor: ORANGE, backgroundColor: '#FFF4EE' },
-    numberInput: { width: '100%', textAlign: 'center', fontFamily: 'Quicksand-Bold', fontSize: 40, color: INK, paddingVertical: 0 },
-    numberNote: { fontFamily: 'Quicksand-Bold', fontSize: 14, color: '#C2410C', textAlign: 'center' },
+    numberBox: { height: 84, borderRadius: 20, backgroundColor: inputBg, borderWidth: 2, borderColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
+    numberBoxOn: { borderColor: p.orange, backgroundColor: tint },
+    numberInput: { width: '100%', textAlign: 'center', fontFamily: 'Quicksand-Bold', fontSize: 40, color: p.text, paddingVertical: 0 },
+    numberNote: { fontFamily: 'Quicksand-Bold', fontSize: 14, color: p.orangeText, textAlign: 'center' },
     tierCard: { minHeight: 96 },
 
-    limitNote: { marginTop: -4, fontFamily: 'Quicksand-SemiBold', fontSize: 12.5, color: '#5B5B66' },
-    box: { width: 22, height: 22, borderRadius: 7, borderWidth: 2, borderColor: '#C9C9D1', alignItems: 'center', justifyContent: 'center' },
-    boxOn: { borderColor: ORANGE, backgroundColor: ORANGE },
-    qtyPrice: { fontFamily: 'Quicksand-Bold', fontSize: 12.5, color: '#C2410C' },
-    day: { width: 64, minHeight: 78, borderRadius: 16, borderWidth: 1.5, borderColor: '#E4E4EA', backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', gap: 1 },
-    dayOn: { borderColor: ORANGE, backgroundColor: ORANGE },
-    dayWeek: { fontFamily: 'Quicksand-SemiBold', fontSize: 12, color: '#5B5B66' },
-    dayNum: { fontFamily: 'Quicksand-Bold', fontSize: 20, color: INK },
-    yesno: { flex: 1, minHeight: 54, borderRadius: 16, borderWidth: 1.5, borderColor: '#E4E4EA', backgroundColor: '#fff', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
-    yesnoText: { fontFamily: 'Quicksand-Bold', fontSize: 15, color: INK },
-    photoBox: { minHeight: 96, borderRadius: 18, borderWidth: 1.5, borderStyle: 'dashed', borderColor: '#D4D4DC', backgroundColor: '#FAFAFB', alignItems: 'center', justifyContent: 'center', gap: 4, padding: 14 },
-    photoDone: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10, borderRadius: 18, borderWidth: 1.5, borderColor: ORANGE, backgroundColor: '#FFF4EE' },
-    photoThumb: { width: 64, height: 64, borderRadius: 12, backgroundColor: '#EEE' },
-    photoTitle: { fontFamily: 'Quicksand-Bold', fontSize: 14.5, color: INK },
-    photoLink: { fontFamily: 'Quicksand-Bold', fontSize: 13, color: '#C2410C' },
+    limitNote: { marginTop: -4, fontFamily: 'Quicksand-SemiBold', fontSize: 12.5, color: grey },
+    box: { width: 22, height: 22, borderRadius: 7, borderWidth: 2, borderColor: lt(p, '#C9C9D1', p.faint), alignItems: 'center', justifyContent: 'center' },
+    boxOn: { borderColor: p.orange, backgroundColor: p.orange },
+    qtyPrice: { fontFamily: 'Quicksand-Bold', fontSize: 12.5, color: p.orangeText },
+    qtyFree: { color: lt(p, '#2F7A55', p.green) },
+    day: { width: 64, minHeight: 78, borderRadius: 16, borderWidth: 1.5, borderColor: border, backgroundColor: p.card, alignItems: 'center', justifyContent: 'center', gap: 1 },
+    dayOn: { borderColor: p.orange, backgroundColor: p.orange },
+    dayWeek: { fontFamily: 'Quicksand-SemiBold', fontSize: 12, color: grey },
+    dayNum: { fontFamily: 'Quicksand-Bold', fontSize: 20, color: p.text },
+    yesno: { flex: 1, minHeight: 54, borderRadius: 16, borderWidth: 1.5, borderColor: border, backgroundColor: p.card, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+    yesnoText: { fontFamily: 'Quicksand-Bold', fontSize: 15, color: p.text },
+    yesnoTextOn: { color: lt(p, '#9A3412', p.orangeText) },
+    photoBox: { minHeight: 96, borderRadius: 18, borderWidth: 1.5, borderStyle: 'dashed', borderColor: lt(p, '#D4D4DC', p.faint), backgroundColor: lt(p, '#FAFAFB', p.field), alignItems: 'center', justifyContent: 'center', gap: 4, padding: 14 },
+    photoDone: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10, borderRadius: 18, borderWidth: 1.5, borderColor: p.orange, backgroundColor: tint },
+    photoThumb: { width: 64, height: 64, borderRadius: 12, backgroundColor: lt(p, '#EEE', p.skeleton) },
+    photoTitle: { fontFamily: 'Quicksand-Bold', fontSize: 14.5, color: p.text },
+    photoLink: { fontFamily: 'Quicksand-Bold', fontSize: 13, color: p.orangeText },
     photoRemove: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-});
+    });
+};

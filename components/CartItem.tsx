@@ -7,12 +7,14 @@ import { useCartStore } from "@/store/cart.store";
 import { CartItemType } from "@/type";
 import { extraLabel, formatNaira } from "@/lib/format";
 import ProductImage from "@/components/ProductImage";
-import { C, F } from "@/lib/theme";
+import { F, Palette, useTheme, useThemedStyles } from "@/lib/theme";
 
 const tap = () => Haptics.selectionAsync().catch(() => {});
 
 /** One cart line: photo, name + add-ons, unit price, − qty + stepper, line total, remove. */
 const CartItem = ({ item, index = 0 }: { item: CartItemType; index?: number }) => {
+    const p = useTheme();
+    const styles = useThemedStyles(makeStyles);
     const { increaseQty, decreaseQty, removeItem } = useCartStore();
     const customizations = item.customizations ?? [];
 
@@ -40,7 +42,7 @@ const CartItem = ({ item, index = 0 }: { item: CartItemType; index?: number }) =
                         accessibilityLabel={`Remove ${item.name}`}
                         style={styles.remove}
                     >
-                        <Ionicons name="close" size={16} color="#8A8A94" />
+                        <Ionicons name="close" size={16} color={p.dark ? p.muted : "#8A8A94"} />
                     </Pressable>
                 </View>
 
@@ -76,33 +78,38 @@ const CartItem = ({ item, index = 0 }: { item: CartItemType; index?: number }) =
     );
 };
 
-const styles = StyleSheet.create({
-    card: {
-        flexDirection: "row",
-        gap: 14,
-        padding: 12,
-        marginBottom: 12,
-        borderRadius: 24,
-        backgroundColor: "#fff",
-        shadowColor: "#181C2E",
-        shadowOpacity: 0.07,
-        shadowRadius: 14,
-        shadowOffset: { width: 0, height: 6 },
-        elevation: 3,
-    },
-    photo: { width: 92, height: 92, borderRadius: 18, overflow: "hidden", backgroundColor: "#FFF3E6" },
-    body: { flex: 1, justifyContent: "space-between" },
-    topRow: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
-    name: { flex: 1, fontFamily: F.hBold, fontSize: 16, color: "#181C2E", lineHeight: 19 },
-    remove: { width: 26, height: 26, borderRadius: 13, backgroundColor: "#F3F3F6", alignItems: "center", justifyContent: "center" },
-    addons: { fontFamily: "Quicksand-Medium", fontSize: 12, color: "#878787", marginTop: 2 },
-    unit: { fontFamily: "Quicksand-Medium", fontSize: 12, color: "#878787", marginTop: 2 },
-    bottomRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 8 },
-    stepper: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: C.ink, borderRadius: 14, padding: 3 },
-    stepBtn: { width: 30, height: 30, borderRadius: 11, backgroundColor: "rgba(255,255,255,0.12)", alignItems: "center", justifyContent: "center" },
-    stepBtnPlus: { backgroundColor: "#FD652A" },
-    qty: { minWidth: 16, textAlign: "center", fontFamily: F.bold, fontSize: 15, color: "#fff" },
-    total: { fontFamily: F.h, fontSize: 17, color: C.ink },
-});
+// Light values are kept exactly as they were; dark swaps in palette tokens.
+const makeStyles = (p: Palette) => {
+    const grey = p.dark ? p.muted : "#878787";
+    return StyleSheet.create({
+        card: {
+            flexDirection: "row",
+            gap: 14,
+            padding: 12,
+            marginBottom: 12,
+            borderRadius: 24,
+            backgroundColor: p.card,
+            shadowColor: p.shadow,
+            shadowOpacity: p.dark ? 0.35 : 0.07,
+            shadowRadius: 14,
+            shadowOffset: { width: 0, height: 6 },
+            elevation: p.dark ? 0 : 3,
+        },
+        photo: { width: 92, height: 92, borderRadius: 18, overflow: "hidden", backgroundColor: p.dark ? p.skeleton : "#FFF3E6" },
+        body: { flex: 1, justifyContent: "space-between" },
+        topRow: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+        name: { flex: 1, fontFamily: F.hBold, fontSize: 16, color: p.text, lineHeight: 19 },
+        remove: { width: 26, height: 26, borderRadius: 13, backgroundColor: p.dark ? p.field : "#F3F3F6", alignItems: "center", justifyContent: "center" },
+        addons: { fontFamily: "Quicksand-Medium", fontSize: 12, color: grey, marginTop: 2 },
+        unit: { fontFamily: "Quicksand-Medium", fontSize: 12, color: grey, marginTop: 2 },
+        bottomRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 8 },
+        // Ink stepper on light; on dark a raised field so the orange + still stands out.
+        stepper: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: p.dark ? p.field : p.strong, borderRadius: 14, padding: 3 },
+        stepBtn: { width: 30, height: 30, borderRadius: 11, backgroundColor: "rgba(255,255,255,0.12)", alignItems: "center", justifyContent: "center" },
+        stepBtnPlus: { backgroundColor: p.orange },
+        qty: { minWidth: 16, textAlign: "center", fontFamily: F.bold, fontSize: 15, color: p.dark ? p.text : "#fff" },
+        total: { fontFamily: F.h, fontSize: 17, color: p.text },
+    });
+};
 
 export default CartItem;

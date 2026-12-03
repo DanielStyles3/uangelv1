@@ -12,6 +12,7 @@ import useFetch from "@/lib/useFetch";
 import {deleteAccount, getAffiliateSummary, getProfileStats} from "@/lib/api";
 import {formatNigerianPhone} from "@/lib/format";
 import ProfileInviteCard from "@/components/ProfileInviteCard";
+import {ThemeMode, useThemeMode} from "@/lib/theme";
 
 import { notify } from "@/lib/notice";
 // The invite card is a nice-to-have: if it can't load, show the "Get my code" version quietly.
@@ -52,6 +53,35 @@ const Section = ({ title, children }: { title: string; children: React.ReactNode
         <View style={styles.card}>{children}</View>
     </View>
 );
+
+/** Light / Dark / Auto for the shopping screens (Home, categories, products, cart, checkout). */
+const Appearance = () => {
+    const { mode, setMode } = useThemeMode();
+    const options: [ThemeMode, string, IconName][] = [['auto', 'Auto', 'phone-portrait-outline'], ['light', 'Light', 'sunny-outline'], ['dark', 'Dark', 'moon-outline']];
+    return (
+        <View style={{ paddingVertical: 12, gap: 10 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+                <View style={[styles.rowIcon, { backgroundColor: '#FD652A1A' }]}><Ionicons name="contrast-outline" size={20} color="#FD652A" /></View>
+                <View style={{ flex: 1 }}>
+                    <Text style={styles.rowLabel}>Appearance</Text>
+                    <Text style={styles.rowDetail}>{mode === 'auto' ? 'Follows your phone’s setting' : mode === 'dark' ? 'Dark shopping screens' : 'Light shopping screens'}</Text>
+                </View>
+            </View>
+            <View style={{ flexDirection: 'row', gap: 6, backgroundColor: '#F3EEEA', borderRadius: 16, padding: 4 }}>
+                {options.map(([m, label, icon]) => {
+                    const on = mode === m;
+                    return (
+                        <TouchableOpacity key={m} onPress={() => setMode(m)} accessibilityRole="radio" accessibilityState={{ checked: on }}
+                            style={{ flex: 1, height: 40, borderRadius: 12, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? '#fff' : 'transparent', elevation: on ? 2 : 0, shadowColor: '#181C2E', shadowOpacity: on ? 0.08 : 0, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } }}>
+                            <Ionicons name={icon} size={16} color={on ? '#FD652A' : '#878787'} />
+                            <Text style={{ fontFamily: 'Quicksand-Bold', fontSize: 13.5, color: on ? '#181C2E' : '#878787' }}>{label}</Text>
+                        </TouchableOpacity>
+                    );
+                })}
+            </View>
+        </View>
+    );
+};
 
 const Profile = () => {
     const insets = useSafeAreaInsets();
@@ -170,6 +200,10 @@ const Profile = () => {
                     <Row icon="location-outline" label="Delivery address" detail={address || 'Add your delivery address'} onPress={() => router.push('/delivery-address')} />
                     {/* Referral codes are only added at sign-up (or through an invite link), never later. */}
                     <Row icon="lock-closed-outline" label="Change password" onPress={() => router.push('/change-password')} last />
+                </Section>
+
+                <Section title="Look">
+                    <Appearance />
                 </Section>
 
                 <Section title="About & support">

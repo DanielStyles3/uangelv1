@@ -10,7 +10,8 @@ import CartItem from "@/components/CartItem";
 import ProductImage from "@/components/ProductImage";
 import QuickAdd from "@/components/QuickAdd";
 import ScalePress from "@/components/ScalePress";
-import {C, F, cardShadow} from "@/lib/theme";
+import Skeleton from "@/components/Skeleton";
+import {F, Palette, ThemeScope, shadowFor, useTheme, useThemedStyles} from "@/lib/theme";
 import {images, standardDeliveryFee} from "@/constants";
 import {formatNaira} from "@/lib/format";
 import {getCampaignProducts, getMenu} from "@/lib/api";
@@ -24,29 +25,70 @@ import { notify } from "@/lib/notice";
 const cartItemKey = (item: CartItemType) =>
     [item.id, ...(item.customizations ?? []).map((c) => `${c.id}x${c.qty ?? 1}${c.text ?? ''}`).sort()].join('|');
 
-const Row = ({ label, value, bold }: { label: string; value: string; bold?: boolean }) => (
-    <View style={styles.row}>
-        <Text style={bold ? styles.rowLabelBold : styles.rowLabel}>{label}</Text>
-        <Text style={bold ? styles.rowValueBold : styles.rowValue}>{value}</Text>
-    </View>
-);
+const Row = ({ label, value, bold }: { label: string; value: string; bold?: boolean }) => {
+    const styles = useThemedStyles(makeStyles);
+    return (
+        <View style={styles.row}>
+            <Text style={bold ? styles.rowLabelBold : styles.rowLabel}>{label}</Text>
+            <Text style={bold ? styles.rowValueBold : styles.rowValue}>{value}</Text>
+        </View>
+    );
+};
 
 /** Small "quick add" product card for the suggestions row. */
-const SuggestionCard = ({ item }: { item: MenuItem }) => (
-    <ScalePress style={styles.sugCard} onPress={() => router.push({ pathname: '/menu/[id]', params: { id: item.id } })} accessibilityLabel={item.name}>
-        <View style={styles.sugPhoto}>
-            <ProductImage imageUrl={item.image_url} className="size-full" resizeMode="cover" />
-        </View>
-        <Text style={styles.sugName} numberOfLines={2}>{item.name}</Text>
-        <View style={styles.sugBottom}>
-            <Text style={styles.sugPrice} numberOfLines={1}>{priceOnRequest(item) ? 'Price on request' : formatNaira(item.price)}</Text>
-            {item.is_available !== false && <QuickAdd item={item} size={34} />}
-        </View>
-    </ScalePress>
-);
+const SuggestionCard = ({ item }: { item: MenuItem }) => {
+    const styles = useThemedStyles(makeStyles);
+    return (
+        <ScalePress style={styles.sugCard} onPress={() => router.push({ pathname: '/menu/[id]', params: { id: item.id } })} accessibilityLabel={item.name}>
+            <View style={styles.sugPhoto}>
+                <ProductImage imageUrl={item.image_url} className="size-full" resizeMode="cover" />
+            </View>
+            <Text style={styles.sugName} numberOfLines={2}>{item.name}</Text>
+            <View style={styles.sugBottom}>
+                <Text style={styles.sugPrice} numberOfLines={1}>{priceOnRequest(item) ? 'Price on request' : formatNaira(item.price)}</Text>
+                {item.is_available !== false && <QuickAdd item={item} size={34} />}
+            </View>
+        </ScalePress>
+    );
+};
 
-const Suggestions = ({ title, items }: { title: string; items: MenuItem[] }) =>
-    items.length === 0 ? null : (
+/** Placeholder suggestion card while the menu is loading (same size as the real card). */
+const SuggestionSkeleton = () => {
+    const styles = useThemedStyles(makeStyles);
+    return (
+        <View style={styles.sugCard}>
+            <Skeleton height={108} radius={17} />
+            <View style={{ marginTop: 8, marginHorizontal: 4, minHeight: 34, gap: 6 }}>
+                <Skeleton height={12} width="85%" radius={6} />
+                <Skeleton height={12} width="55%" radius={6} />
+            </View>
+            <View style={styles.sugBottom}>
+                <Skeleton height={16} width={60} radius={6} />
+                <Skeleton height={34} width={34} radius={12} />
+            </View>
+        </View>
+    );
+};
+
+const Suggestions = ({ title, items, loading }: { title: string; items: MenuItem[]; loading?: boolean }) => {
+    const styles = useThemedStyles(makeStyles);
+    if (loading) {
+        return (
+            <View style={{ marginTop: 26 }}>
+                <Text style={styles.sectionTitle}>{title}</Text>
+                <ScrollView
+                    horizontal
+                    scrollEnabled={false}
+                    showsHorizontalScrollIndicator={false}
+                    style={{ marginHorizontal: -20 }}
+                    contentContainerStyle={{ paddingHorizontal: 20, paddingVertical: 12, gap: 12 }}
+                >
+                    {[0, 1, 2].map((i) => <SuggestionSkeleton key={i} />)}
+                </ScrollView>
+            </View>
+        );
+    }
+    return items.length === 0 ? null : (
         <View style={{ marginTop: 26 }}>
             <Text style={styles.sectionTitle}>{title}</Text>
             <FlatList
@@ -60,21 +102,24 @@ const Suggestions = ({ title, items }: { title: string; items: MenuItem[] }) =>
             />
         </View>
     );
+};
 
 /**
  * The cart. As a tab it has no back button; opened from a shop page (app/bag.tsx) it does,
  * so the customer goes straight back to where they were.
  */
-const Cart = ({ showBack = false }: { showBack?: boolean }) => {
+const CartScreen = ({ showBack = false }: { showBack?: boolean }) => {
+    const p = useTheme();
+    const styles = useThemedStyles(makeStyles);
     const edges = showBack ? (['top', 'bottom'] as const) : (['top'] as const);
     const back = showBack ? (
         <TouchableOpacity style={styles.back} onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} accessibilityLabel="Back" hitSlop={6}>
-            <Ionicons name="chevron-back" size={22} color={C.ink} />
+            <Ionicons name="chevron-back" size={22} color={p.text} />
         </TouchableOpacity>
     ) : null;
     const { items, getTotalItems, getTotalPrice, clearCart, saveCartForLater } = useCartStore();
     const { user } = useAuthStore();
-    const { data: menu } = useFetch({ fn: getMenu, params: { limit: 12 } });
+    const { data: menu, loading: menuLoading } = useFetch({ fn: getMenu, params: { limit: 12 } });
 
     const { fee: rawFee, ready: feeReady } = useDeliveryFee(items.map((i) => i.id));
     // Christmas pre-order only: nothing is delivered to the buyer, so no address, no delivery fee
@@ -129,7 +174,7 @@ const Cart = ({ showBack = false }: { showBack?: boolean }) => {
                             <Ionicons name="arrow-forward" size={18} color="#fff" />
                         </Pressable>
                     </Animated.View>
-                    <Suggestions title="Popular right now" items={suggestions} />
+                    <Suggestions title="Popular right now" items={suggestions} loading={menuLoading} />
                 </ScrollView>
             </SafeAreaView>
         );
@@ -150,14 +195,14 @@ const Cart = ({ showBack = false }: { showBack?: boolean }) => {
                         </View>
                     </View>
                     <Pressable onPress={confirmClear} hitSlop={8} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                        <Ionicons name="trash-outline" size={16} color="#F14141" />
+                        <Ionicons name="trash-outline" size={16} color={p.dark ? p.danger : '#F14141'} />
                         <Text style={styles.clear}>Clear</Text>
                     </Pressable>
                 </View>
 
                 {/* Save for later: parks this cart in My orders → Active */}
                 <TouchableOpacity onPress={saveForLater} style={styles.saveRow} activeOpacity={0.8} accessibilityRole="button">
-                    <View style={styles.saveIcon}><Ionicons name="bookmark" size={16} color="#FD652A" /></View>
+                    <View style={styles.saveIcon}><Ionicons name="bookmark" size={16} color={p.orange} /></View>
                     <View style={{ flex: 1 }}>
                         <Text style={styles.saveTitle}>Not ready to order?</Text>
                         <Text style={styles.saveSub}>Save this cart and come back to it later</Text>
@@ -205,14 +250,14 @@ const Cart = ({ showBack = false }: { showBack?: boolean }) => {
                         <Text style={styles.feeNote}>{formatNaira(deliveryFee)} delivery: one fee per order, the highest among your items.</Text>
                     )}
                     <View style={styles.payNote}>
-                        <Ionicons name="shield-checkmark-outline" size={16} color="#2F9B65" />
+                        <Ionicons name="shield-checkmark-outline" size={16} color={p.dark ? p.green : '#2F9B65'} />
                         <Text style={styles.payNoteText}>
                             {givingOnly ? 'Secure online payment with Paystack. No delivery fee.' : 'Pay online with Paystack, or pay on delivery (delivery fee online first)'}
                         </Text>
                     </View>
                 </Animated.View>
 
-                <Suggestions title="You might also like" items={suggestions} />
+                <Suggestions title="You might also like" items={suggestions} loading={menuLoading} />
             </ScrollView>
 
             {/* Sticky checkout bar */}
@@ -234,81 +279,94 @@ const Cart = ({ showBack = false }: { showBack?: boolean }) => {
     );
 }
 
-const styles = StyleSheet.create({
-    screen: { flex: 1, backgroundColor: C.cream },
-    back: { width: 44, height: 44, borderRadius: 15, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', ...cardShadow },
-    header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-    title: { fontFamily: F.h, fontSize: 30, color: C.ink },
-    countPill: { backgroundColor: C.orangeSoft, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
-    countText: { fontFamily: 'Quicksand-Bold', fontSize: 12, color: '#FD652A' },
-    clear: { fontFamily: 'Quicksand-Bold', fontSize: 14, color: '#F14141' },
-    saveRow: {
-        flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 14, paddingVertical: 12, paddingHorizontal: 14,
-        borderRadius: 20, backgroundColor: '#fff', ...cardShadow,
-    },
-    saveIcon: { width: 34, height: 34, borderRadius: 12, backgroundColor: '#FFF1EA', alignItems: 'center', justifyContent: 'center' },
-    saveTitle: { fontFamily: 'Quicksand-Bold', fontSize: 14, color: '#181C2E' },
-    saveSub: { fontFamily: 'Quicksand-Medium', fontSize: 12.5, color: '#878787', marginTop: 1 },
-    saveCta: { fontFamily: 'Quicksand-Bold', fontSize: 14, color: '#FD652A' },
-    sectionTitle: { fontFamily: F.h, fontSize: 20, color: C.ink },
+/** The Cart tab (and app/bag.tsx with `showBack`), in the customer's light/dark palette. */
+const Cart = ({ showBack = false }: { showBack?: boolean }) => (
+    <ThemeScope>
+        <CartScreen showBack={showBack} />
+    </ThemeScope>
+);
 
-    deliver: {
-        flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 8, padding: 14,
-        borderRadius: 20, backgroundColor: '#181C2E',
-    },
-    giving: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginTop: 8, padding: 14, borderRadius: 20, backgroundColor: '#FDECEC' },
-    givingIcon: { width: 40, height: 40, borderRadius: 14, backgroundColor: '#C8102E', alignItems: 'center', justifyContent: 'center' },
-    givingTitle: { fontFamily: 'Quicksand-Bold', fontSize: 14.5, color: '#991B1B' },
-    givingText: { fontFamily: 'Quicksand-SemiBold', fontSize: 13, lineHeight: 18, color: '#7F1D1D', marginTop: 2 },
-    deliverIcon: { width: 40, height: 40, borderRadius: 14, backgroundColor: '#FD652A', alignItems: 'center', justifyContent: 'center' },
-    deliverLabel: { fontFamily: 'Quicksand-Bold', fontSize: 10, letterSpacing: 1.5, color: '#FD652A' },
-    deliverValue: { fontFamily: 'Quicksand-SemiBold', fontSize: 14, color: '#fff', marginTop: 2 },
-    deliverChange: { fontFamily: 'Quicksand-Bold', fontSize: 13, color: 'rgba(255,255,255,0.7)' },
+// Light values are kept exactly as they were; dark swaps in palette tokens.
+const makeStyles = (p: Palette) => {
+    const grey = p.dark ? p.muted : '#878787';
+    const softShadow = { shadowColor: p.shadow, shadowOpacity: p.dark ? 0.35 : 0.06, elevation: p.dark ? 0 : 2 } as const;
+    return StyleSheet.create({
+        screen: { flex: 1, backgroundColor: p.bg },
+        back: { width: 44, height: 44, borderRadius: 15, backgroundColor: p.card, alignItems: 'center', justifyContent: 'center', ...shadowFor(p) },
+        header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+        title: { fontFamily: F.h, fontSize: 30, color: p.text },
+        countPill: { backgroundColor: p.orangeSoft, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
+        countText: { fontFamily: 'Quicksand-Bold', fontSize: 12, color: p.dark ? p.orangeText : '#FD652A' },
+        clear: { fontFamily: 'Quicksand-Bold', fontSize: 14, color: p.dark ? p.danger : '#F14141' },
+        saveRow: {
+            flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 14, paddingVertical: 12, paddingHorizontal: 14,
+            borderRadius: 20, backgroundColor: p.card, ...shadowFor(p),
+        },
+        saveIcon: { width: 34, height: 34, borderRadius: 12, backgroundColor: p.dark ? p.orangeSoft : '#FFF1EA', alignItems: 'center', justifyContent: 'center' },
+        saveTitle: { fontFamily: 'Quicksand-Bold', fontSize: 14, color: p.text },
+        saveSub: { fontFamily: 'Quicksand-Medium', fontSize: 12.5, color: grey, marginTop: 1 },
+        saveCta: { fontFamily: 'Quicksand-Bold', fontSize: 14, color: p.dark ? p.orangeText : '#FD652A' },
+        sectionTitle: { fontFamily: F.h, fontSize: 20, color: p.text },
 
-    summary: {
-        marginTop: 16, padding: 18, borderRadius: 24, backgroundColor: '#fff',
-        shadowColor: '#181C2E', shadowOpacity: 0.06, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 2,
-    },
-    row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-    rowLabel: { fontFamily: 'Quicksand-Medium', fontSize: 14, color: '#878787' },
-    rowValue: { fontFamily: 'Quicksand-Bold', fontSize: 14, color: '#181C2E' },
-    rowLabelBold: { fontFamily: F.hBold, fontSize: 18, color: C.ink },
-    rowValueBold: { fontFamily: F.h, fontSize: 22, color: C.orangeDeep },
-    divider: { height: 1, backgroundColor: '#EFEFF2', marginVertical: 2 },
-    payNote: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14, padding: 10, borderRadius: 12, backgroundColor: '#EAF7F0' },
-    payNoteText: { flex: 1, fontFamily: 'Quicksand-SemiBold', fontSize: 12.5, color: '#2F9B65' },
-    feeNote: { fontFamily: 'Quicksand-Medium', fontSize: 12, color: '#878787', marginTop: 10 },
+        // Dark ink card on light; on dark a lifted card (the orange icon carries the accent).
+        deliver: {
+            flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 8, padding: 14,
+            borderRadius: 20, backgroundColor: p.dark ? p.card : p.strong,
+        },
+        giving: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginTop: 8, padding: 14, borderRadius: 20, backgroundColor: p.dangerSoft },
+        givingIcon: { width: 40, height: 40, borderRadius: 14, backgroundColor: '#C8102E', alignItems: 'center', justifyContent: 'center' },
+        givingTitle: { fontFamily: 'Quicksand-Bold', fontSize: 14.5, color: p.dark ? p.danger : '#991B1B' },
+        givingText: { fontFamily: 'Quicksand-SemiBold', fontSize: 13, lineHeight: 18, color: p.dark ? p.text : '#7F1D1D', marginTop: 2 },
+        deliverIcon: { width: 40, height: 40, borderRadius: 14, backgroundColor: p.orange, alignItems: 'center', justifyContent: 'center' },
+        deliverLabel: { fontFamily: 'Quicksand-Bold', fontSize: 10, letterSpacing: 1.5, color: p.dark ? p.orangeText : '#FD652A' },
+        deliverValue: { fontFamily: 'Quicksand-SemiBold', fontSize: 14, color: p.dark ? p.text : '#fff', marginTop: 2 },
+        deliverChange: { fontFamily: 'Quicksand-Bold', fontSize: 13, color: p.dark ? p.muted : 'rgba(255,255,255,0.7)' },
 
-    sugCard: {
-        width: 156, padding: 6, paddingBottom: 10, borderRadius: 22, backgroundColor: '#fff',
-        shadowColor: '#181C2E', shadowOpacity: 0.06, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 2,
-    },
-    sugPhoto: { height: 108, borderRadius: 17, overflow: 'hidden', backgroundColor: '#FFF3E6' },
-    sugName: { fontFamily: 'Quicksand-Bold', fontSize: 13, color: '#181C2E', marginTop: 8, marginHorizontal: 4, minHeight: 34 },
-    sugBottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginTop: 6, marginHorizontal: 4 },
-    sugPrice: { flexShrink: 1, fontFamily: F.h, fontSize: 15, color: C.ink },
-    sugAdd: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#FD652A', alignItems: 'center', justifyContent: 'center' },
+        summary: {
+            marginTop: 16, padding: 18, borderRadius: 24, backgroundColor: p.card,
+            shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, ...softShadow,
+        },
+        row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+        rowLabel: { fontFamily: 'Quicksand-Medium', fontSize: 14, color: grey },
+        rowValue: { fontFamily: 'Quicksand-Bold', fontSize: 14, color: p.text },
+        rowLabelBold: { fontFamily: F.hBold, fontSize: 18, color: p.text },
+        rowValueBold: { fontFamily: F.h, fontSize: 22, color: p.dark ? p.orangeText : p.orangeDeep },
+        divider: { height: 1, backgroundColor: p.dark ? p.line : '#EFEFF2', marginVertical: 2 },
+        payNote: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14, padding: 10, borderRadius: 12, backgroundColor: p.dark ? p.greenSoft : '#EAF7F0' },
+        payNoteText: { flex: 1, fontFamily: 'Quicksand-SemiBold', fontSize: 12.5, color: p.dark ? p.green : '#2F9B65' },
+        feeNote: { fontFamily: 'Quicksand-Medium', fontSize: 12, color: grey, marginTop: 10 },
 
-    empty: { alignItems: 'center', marginTop: 30, paddingHorizontal: 10 },
-    emptyArt: { width: 220, height: 220, borderRadius: 110, backgroundColor: C.orangeSoft, alignItems: 'center', justifyContent: 'center' },
-    emptyTitle: { fontFamily: F.h, fontSize: 24, color: C.ink, marginTop: 20, textAlign: "center" },
-    emptyBody: { fontFamily: 'Quicksand-Medium', fontSize: 14, color: '#878787', textAlign: 'center', marginTop: 6, lineHeight: 20 },
+        sugCard: {
+            width: 156, padding: 6, paddingBottom: 10, borderRadius: 22, backgroundColor: p.card,
+            shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, ...softShadow,
+        },
+        sugPhoto: { height: 108, borderRadius: 17, overflow: 'hidden', backgroundColor: p.dark ? p.skeleton : '#FFF3E6' },
+        sugName: { fontFamily: 'Quicksand-Bold', fontSize: 13, color: p.text, marginTop: 8, marginHorizontal: 4, minHeight: 34 },
+        sugBottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginTop: 6, marginHorizontal: 4 },
+        sugPrice: { flexShrink: 1, fontFamily: F.h, fontSize: 15, color: p.text },
 
-    primaryBtn: {
-        flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
-        height: 54, paddingHorizontal: 26, marginTop: 20, borderRadius: 20, backgroundColor: '#FD652A',
-        shadowColor: '#FD652A', shadowOpacity: 0.35, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, elevation: 4,
-    },
-    primaryBtnText: { fontFamily: F.hBold, fontSize: 17, color: '#fff' },
+        empty: { alignItems: 'center', marginTop: 30, paddingHorizontal: 10 },
+        emptyArt: { width: 220, height: 220, borderRadius: 110, backgroundColor: p.orangeSoft, alignItems: 'center', justifyContent: 'center' },
+        emptyTitle: { fontFamily: F.h, fontSize: 24, color: p.text, marginTop: 20, textAlign: "center" },
+        emptyBody: { fontFamily: 'Quicksand-Medium', fontSize: 14, color: grey, textAlign: 'center', marginTop: 6, lineHeight: 20 },
 
-    checkoutBar: {
-        flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16,
-        paddingHorizontal: 20, paddingVertical: 12, backgroundColor: '#fff', borderTopLeftRadius: 26, borderTopRightRadius: 26,
-        shadowColor: '#181C2E', shadowOpacity: 0.08, shadowRadius: 14, shadowOffset: { width: 0, height: -4 }, elevation: 12,
-    },
-    barLabel: { fontFamily: 'Quicksand-Medium', fontSize: 12, color: '#878787' },
-    barTotal: { fontFamily: F.h, fontSize: 22, color: C.ink },
-    barBtn: { flex: 1, marginTop: 0 },
-});
+        primaryBtn: {
+            flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+            height: 54, paddingHorizontal: 26, marginTop: 20, borderRadius: 20, backgroundColor: p.orange,
+            shadowColor: p.orange, shadowOpacity: 0.35, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, elevation: 4,
+        },
+        primaryBtnText: { fontFamily: F.hBold, fontSize: 17, color: '#fff' },
+
+        checkoutBar: {
+            flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16,
+            paddingHorizontal: 20, paddingVertical: 12, backgroundColor: p.card, borderTopLeftRadius: 26, borderTopRightRadius: 26,
+            shadowColor: p.shadow, shadowOpacity: p.dark ? 0.4 : 0.08, shadowRadius: 14, shadowOffset: { width: 0, height: -4 }, elevation: 12,
+            ...(p.dark ? { borderTopWidth: StyleSheet.hairlineWidth, borderColor: p.line } : null),
+        },
+        barLabel: { fontFamily: 'Quicksand-Medium', fontSize: 12, color: grey },
+        barTotal: { fontFamily: F.h, fontSize: 22, color: p.text },
+        barBtn: { flex: 1, marginTop: 0 },
+    });
+};
 
 export default Cart

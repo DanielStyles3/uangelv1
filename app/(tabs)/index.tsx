@@ -15,7 +15,8 @@ import QuickAdd from "@/components/QuickAdd";
 import ScalePress from "@/components/ScalePress";
 import {getCampaignProgress, getCategories, getChristmasBanner,getHomeProducts, getOrders, getPromotions, HomeProduct} from "@/lib/api";
 import {riseIn} from "@/lib/motion";
-import {C, F, cardShadow} from "@/lib/theme";
+import Skeleton, {ProductCardSkeleton} from "@/components/Skeleton";
+import {F, Palette, shadowFor, ThemeScope, useTheme, useThemedStyles} from "@/lib/theme";
 import {CAMPAIGN_FLYER, campaignDaysLeft, campaignGoal, campaignLive} from "@/constants/campaign";
 import {formatNaira} from "@/lib/format";
 import {priceOnRequest, snapMainCategories, snapProducts, warmCatalog} from "@/lib/catalog";
@@ -27,8 +28,8 @@ import {useCartStore} from "@/store/cart.store";
 import {Category, OrderItem} from "@/type";
 
 const GUTTER = 20;
-const ORANGE = C.orange;
-const DARK = C.ink;
+const ORANGE = '#FD652A';
+const INK = '#181C2E';
 const ROW_SIZE = 8;       // products per category row
 const TOP_RATED_SIZE = 10;
 
@@ -47,6 +48,12 @@ const openProduct = (id: string) => router.push({ pathname: '/menu/[id]', params
  *   → top rated → one product row per category → catering & events banner
  */
 export default function Index() {
+  return <ThemeScope><Home /></ThemeScope>;
+}
+
+function Home() {
+  const p = useTheme();
+  const styles = useThemedStyles(makeStyles);
   const { user } = useAuthStore();
   const cfg = useAppConfig();   // wording from Admin › App settings
   const cartCount = useCartStore((s) => s.items.length);
@@ -164,7 +171,7 @@ export default function Index() {
   const failed = !loading && (categories?.length ?? 0) === 0;
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: C.cream }} edges={['top']}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: p.bg }} edges={['top']}>
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: GUTTER, paddingBottom: cartCount ? 110 : 32 }}
         showsVerticalScrollIndicator={false}
@@ -177,7 +184,7 @@ export default function Index() {
             <TouchableOpacity style={styles.area} onPress={() => router.push('/delivery-address')}>
               <Ionicons name="location" size={17} color={ORANGE} />
               <Text style={styles.areaText} numberOfLines={1}>{deliveryArea || 'Set delivery address'}</Text>
-              <Ionicons name="chevron-down" size={16} color={DARK} />
+              <Ionicons name="chevron-down" size={16} color={p.text} />
             </TouchableOpacity>
           </View>
           <CartButton />
@@ -186,7 +193,7 @@ export default function Index() {
         {/* Search shortcut */}
         <Animated.View entering={riseIn(1)}>
           <ScalePress style={styles.search} onPress={() => router.push('/search')} accessibilityRole="search" scaleTo={0.98}>
-            <View style={styles.searchIcon}><Ionicons name="search" size={18} color="#fff" /></View>
+            <View style={styles.searchIcon}><Ionicons name="search" size={18} color={p.onStrong} /></View>
             <Text style={styles.searchText} numberOfLines={1}>{cfg.texts.searchHint}</Text>
           </ScalePress>
         </Animated.View>
@@ -194,19 +201,20 @@ export default function Index() {
         {firstLoad ? (
           // Only on the very first launch ever (afterwards the saved copy shows at once): quiet shapes, no spinner.
           <View>
-            <View style={[styles.ghost, { height: 170, borderRadius: 28, marginTop: 20 }]} />
+            <Skeleton height={176} radius={28} style={{ marginTop: 20 }} />
             <View style={{ flexDirection: 'row', gap: 14, marginTop: 22 }}>
-              {[0, 1, 2, 3].map((i) => <View key={i} style={[styles.ghost, { width: 76, height: 76, borderRadius: 38 }]} />)}
+              {[0, 1, 2, 3].map((i) => <Skeleton key={i} width={76} height={76} radius={38} />)}
             </View>
-            <View style={{ flexDirection: 'row', gap: 12, marginTop: 28 }}>
-              {[0, 1].map((i) => <View key={i} style={[styles.ghost, { width: 158, height: 230, borderRadius: 24 }]} />)}
+            <Skeleton width={150} height={22} radius={8} style={{ marginTop: 28 }} />
+            <View style={{ flexDirection: 'row', gap: 12, marginTop: 12 }}>
+              {[0, 1].map((i) => <ProductCardSkeleton key={i} />)}
             </View>
           </View>
         ) : failed ? (
           <View className="py-16 items-center gap-y-3">
-            <Ionicons name={error ? "cloud-offline-outline" : "basket-outline"} size={52} color="#C4C4CC" />
+            <Ionicons name={error ? "cloud-offline-outline" : "basket-outline"} size={52} color={p.faint} />
             <Text style={[styles.sectionTitle, { textAlign: 'center' }]}>{error ? "Couldn't load the shop" : 'Nothing here yet'}</Text>
-            <Text className="body-regular text-gray-200 text-center">
+            <Text style={[styles.sectionSub, { textAlign: 'center' }]}>
               {error ? 'Check your connection and try again.' : 'Pull down to refresh, or try again in a moment.'}
             </Text>
             <View className="w-40 mt-2"><CustomButton title="Retry" onPress={() => refetch()} /></View>
@@ -291,7 +299,7 @@ export default function Index() {
                   {serviceCategories.map((c, i) => (
                     <ScalePress key={c.id} style={[styles.servicesBtn, i === 0 && styles.servicesBtnMain]} onPress={() => openCategory(c)}>
                       <Text style={[styles.servicesBtnText, i === 0 && { color: '#fff' }]} numberOfLines={1}>{c.name}</Text>
-                      <Ionicons name="arrow-forward" size={16} color={i === 0 ? '#fff' : DARK} />
+                      <Ionicons name="arrow-forward" size={16} color={i === 0 ? '#fff' : p.text} />
                     </ScalePress>
                   ))}
                 </View>
@@ -314,6 +322,8 @@ function Section({ title, subtitle, note, onSeeAll, children }: {
   onSeeAll?: () => void;
   children: ReactNode;
 }) {
+  const p = useTheme();
+  const styles = useThemedStyles(makeStyles);
   return (
     <View style={{ marginTop: 26 }}>
       <View style={styles.sectionHead}>
@@ -322,7 +332,7 @@ function Section({ title, subtitle, note, onSeeAll, children }: {
           {subtitle ? <Text style={styles.sectionSub}>{subtitle}</Text> : null}
           {note ? (
             <View style={styles.noteChip}>
-              <Ionicons name="bicycle" size={13} color={C.green} />
+              <Ionicons name="bicycle" size={13} color={p.green} />
               <Text style={styles.noteText}>{note}</Text>
             </View>
           ) : null}
@@ -330,7 +340,7 @@ function Section({ title, subtitle, note, onSeeAll, children }: {
         {onSeeAll && (
           <TouchableOpacity style={styles.seeAll} onPress={onSeeAll} hitSlop={8}>
             <Text style={styles.seeAllText}>See all</Text>
-            <Ionicons name="chevron-forward" size={14} color={C.orangeText} />
+            <Ionicons name="chevron-forward" size={14} color={p.orangeText} />
           </TouchableOpacity>
         )}
       </View>
@@ -345,6 +355,7 @@ function ProductRow({ title, note, items, onSeeAll }: {
   items: HomeProduct[];
   onSeeAll: () => void;
 }) {
+  const styles = useThemedStyles(makeStyles);
   return (
     <Section title={title} note={note} onSeeAll={onSeeAll}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.bleed} contentContainerStyle={styles.row}>
@@ -359,6 +370,7 @@ function ProductRow({ title, note, items, onSeeAll }: {
 }
 
 function ProductCard({ item }: { item: HomeProduct }) {
+  const styles = useThemedStyles(makeStyles);
   const soldOut = item.is_available === false;
   return (
     <ScalePress style={styles.product} onPress={() => openProduct(item.id)} accessibilityLabel={item.name}>
@@ -382,66 +394,65 @@ function ProductCard({ item }: { item: HomeProduct }) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (p: Palette) => StyleSheet.create({
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 14 },
-  hello: { fontFamily: F.semi, fontSize: 14, color: C.muted },
+  hello: { fontFamily: F.semi, fontSize: 14, color: p.muted },
   area: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 3 },
-  areaText: { fontFamily: F.hBold, fontSize: 18, color: DARK, flexShrink: 1 },
+  areaText: { fontFamily: F.hBold, fontSize: 18, color: p.text, flexShrink: 1 },
 
   search: {
     flexDirection: 'row', alignItems: 'center', height: 54, marginTop: 16,
-    paddingLeft: 7, paddingRight: 16, borderRadius: 20, backgroundColor: '#fff', gap: 12, ...cardShadow,
+    paddingLeft: 7, paddingRight: 16, borderRadius: 20, backgroundColor: p.card, gap: 12, ...shadowFor(p),
   },
-  searchIcon: { width: 40, height: 40, borderRadius: 14, backgroundColor: DARK, alignItems: 'center', justifyContent: 'center' },
-  searchText: { flex: 1, fontFamily: F.medium, fontSize: 15, color: '#8A8D99' },
-  ghost: { backgroundColor: '#F3EAE3' },
+  searchIcon: { width: 40, height: 40, borderRadius: 14, backgroundColor: p.strong, alignItems: 'center', justifyContent: 'center' },
+  searchText: { flex: 1, fontFamily: F.medium, fontSize: 15, color: p.faint },
 
   bleed: { marginHorizontal: -GUTTER },
   row: { paddingHorizontal: GUTTER, gap: 12, paddingTop: 2, paddingBottom: 10 },
 
   sectionHead: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 12 },
-  sectionTitle: { fontFamily: F.h, fontSize: 21, lineHeight: 26, color: DARK },
-  sectionSub: { fontFamily: F.medium, fontSize: 13, color: C.muted, marginTop: 1 },
-  seeAll: { flexDirection: 'row', alignItems: 'center', gap: 2, backgroundColor: C.orangeSoft, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6 },
-  seeAllText: { fontFamily: F.bold, fontSize: 13, color: C.orangeText },
+  sectionTitle: { fontFamily: F.h, fontSize: 21, lineHeight: 26, color: p.text },
+  sectionSub: { fontFamily: F.medium, fontSize: 13, color: p.muted, marginTop: 1 },
+  seeAll: { flexDirection: 'row', alignItems: 'center', gap: 2, backgroundColor: p.orangeSoft, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6 },
+  seeAllText: { fontFamily: F.bold, fontSize: 13, color: p.orangeText },
 
   circles: { paddingHorizontal: GUTTER, gap: 12, paddingVertical: 4 },
   // Wide enough that the longest single word ("Refreshments", "Celebrations") fits on one line.
   circle: { width: 86, alignItems: 'center', gap: 8 },
   ring: {
-    width: 76, height: 76, borderRadius: 38, borderWidth: 2.5, padding: 3, backgroundColor: '#fff',
-    shadowColor: DARK, shadowOpacity: 0.12, shadowRadius: 8, shadowOffset: { width: 0, height: 4 }, elevation: 3,
+    width: 76, height: 76, borderRadius: 38, borderWidth: 2.5, padding: 3, backgroundColor: p.card,
+    shadowColor: p.shadow, shadowOpacity: 0.12, shadowRadius: 8, shadowOffset: { width: 0, height: 4 }, elevation: 3,
   },
-  ringPhoto: { flex: 1, borderRadius: 999, overflow: 'hidden', backgroundColor: '#FFF3E6' },
-  circleText: { fontFamily: F.bold, fontSize: 11.5, color: DARK, textAlign: 'center', lineHeight: 14 },
+  ringPhoto: { flex: 1, borderRadius: 999, overflow: 'hidden', backgroundColor: p.skeleton },
+  circleText: { fontFamily: F.bold, fontSize: 11.5, color: p.text, textAlign: 'center', lineHeight: 14 },
 
   noteChip: {
     alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 5,
-    backgroundColor: C.greenSoft, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 3,
+    backgroundColor: p.greenSoft, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 3,
   },
-  noteText: { fontFamily: F.bold, fontSize: 11, color: C.green },
+  noteText: { fontFamily: F.bold, fontSize: 11, color: p.green },
 
   again: {
     flexDirection: 'row', alignItems: 'center', gap: 10, width: 200, padding: 8, paddingRight: 12,
-    borderRadius: 20, backgroundColor: '#fff', ...cardShadow,
+    borderRadius: 20, backgroundColor: p.card, ...shadowFor(p),
   },
-  againPhoto: { width: 54, height: 54, borderRadius: 15, overflow: 'hidden', backgroundColor: '#FFF3E6' },
-  againName: { flex: 1, fontFamily: F.bold, fontSize: 13, color: DARK, lineHeight: 16 },
+  againPhoto: { width: 54, height: 54, borderRadius: 15, overflow: 'hidden', backgroundColor: p.skeleton },
+  againName: { flex: 1, fontFamily: F.bold, fontSize: 13, color: p.text, lineHeight: 16 },
 
-  product: { width: 160, padding: 6, paddingBottom: 10, borderRadius: 24, backgroundColor: '#fff', ...cardShadow },
-  productPhoto: { height: 138, borderRadius: 19, overflow: 'hidden', backgroundColor: '#F1E7DF' },
+  product: { width: 160, padding: 6, paddingBottom: 10, borderRadius: 24, backgroundColor: p.card, ...shadowFor(p) },
+  productPhoto: { height: 138, borderRadius: 19, overflow: 'hidden', backgroundColor: p.skeleton },
   rating: {
     position: 'absolute', top: 8, left: 8, flexDirection: 'row', alignItems: 'center', gap: 3,
     backgroundColor: 'rgba(255,255,255,0.95)', borderRadius: 999, paddingHorizontal: 7, paddingVertical: 3,
   },
-  ratingText: { fontFamily: F.bold, fontSize: 11, color: DARK },
-  productName: { fontFamily: F.bold, fontSize: 14, color: DARK, marginTop: 9, marginHorizontal: 4, minHeight: 36, lineHeight: 18 },
+  ratingText: { fontFamily: F.bold, fontSize: 11, color: INK },
+  productName: { fontFamily: F.bold, fontSize: 14, color: p.text, marginTop: 9, marginHorizontal: 4, minHeight: 36, lineHeight: 18 },
   productFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginTop: 6, marginHorizontal: 4, minHeight: 38 },
-  productPrice: { flexShrink: 1, fontFamily: F.h, fontSize: 16, color: DARK },
-  productAsk: { fontFamily: F.bold, fontSize: 12, color: C.muted },
-  soldOut: { fontFamily: F.bold, fontSize: 11, color: C.faint },
+  productPrice: { flexShrink: 1, fontFamily: F.h, fontSize: 16, color: p.text },
+  productAsk: { fontFamily: F.bold, fontSize: 12, color: p.muted },
+  soldOut: { fontFamily: F.bold, fontSize: 11, color: p.faint },
 
-  services: { marginTop: 28, borderRadius: 28, padding: 20, backgroundColor: DARK, overflow: 'hidden', gap: 8 },
+  services: { marginTop: 28, borderRadius: 28, padding: 20, backgroundColor: p.dark ? p.card : INK, borderWidth: p.dark ? 1 : 0, borderColor: p.line, overflow: 'hidden', gap: 8 },
   servicesGlow: { position: 'absolute', width: 200, height: 200, borderRadius: 100, backgroundColor: 'rgba(253,101,42,0.25)', right: -70, top: -80 },
   servicesTag: { alignSelf: 'flex-start', backgroundColor: ORANGE, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
   servicesEyebrow: { color: '#fff', fontFamily: F.bold, fontSize: 11, letterSpacing: 1 },
@@ -449,9 +460,9 @@ const styles = StyleSheet.create({
   servicesBody: { color: 'rgba(255,255,255,0.75)', fontFamily: F.medium, fontSize: 13.5, lineHeight: 19 },
   servicesBtns: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 8 },
   servicesBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#fff',
+    flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: p.dark ? p.field : '#fff',
     borderRadius: 999, paddingHorizontal: 16, paddingVertical: 12, maxWidth: '100%',
   },
   servicesBtnMain: { backgroundColor: ORANGE },
-  servicesBtnText: { fontFamily: F.bold, fontSize: 14, color: DARK, flexShrink: 1 },
+  servicesBtnText: { fontFamily: F.bold, fontSize: 14, color: p.dark ? p.text : INK, flexShrink: 1 },
 });

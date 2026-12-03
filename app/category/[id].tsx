@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Dimensions, FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { router, useLocalSearchParams } from "expo-router";
@@ -17,15 +17,16 @@ import SubcategoryTile from "@/components/SubcategoryTile";
 import { getCategory, getSubcategories } from "@/lib/api";
 import { Catalog, childrenOf, countIn, pathTo, priceOnRequest, productsIn, snapCategory, snapSubcategories, treeIds } from "@/lib/catalog";
 import { formatNaira } from "@/lib/format";
+import { prefetchThumbs } from "@/lib/images";
 import { riseIn } from "@/lib/motion";
-import { C, F, cardShadow, orangeGlow } from "@/lib/theme";
+import Skeleton, { ProductCardSkeleton } from "@/components/Skeleton";
+import { C, F, orangeGlow, Palette, shadowFor, ThemeScope, useTheme, useThemedStyles } from "@/lib/theme";
 import useCatalog from "@/lib/useCatalog";
 import useFetch from "@/lib/useFetch";
 import { useCartStore } from "@/store/cart.store";
 import { Category, MenuItem } from "@/type";
 
 const ORANGE = C.orange;
-const INK = C.ink;
 const GUTTER = 16;
 const COLS = 2;
 const GAP = 10;
@@ -45,15 +46,42 @@ export default function CategoryScreen() {
     const main = snap?.categories.find((c) => c.id === id);
 
     if (main?.kind === "service") return <ServiceCategory id={id} />;
-    if (!snap) return <View style={styles.screen} />;
+    if (!snap) return <ThemeScope><CategorySkeleton /></ThemeScope>;
     if (!main) return <ServiceCategory id={id} />;   // unknown here yet: the classic page fetches it
-    return <ShopCategory snap={snap} main={main} sel={sel} />;
+    return <ThemeScope><ShopCategory snap={snap} main={main} sel={sel} /></ThemeScope>;
+}
+
+/** Shown for a moment on the very first launch, before the shop is on the phone. */
+function CategorySkeleton() {
+    const styles = useThemedStyles(makeStyles);
+    return (
+        <SafeAreaView style={styles.screen} edges={["top"]}>
+            <View style={styles.header}>
+                <Skeleton width={44} height={44} radius={15} />
+                <View style={{ flex: 1, alignItems: "center" }}><Skeleton width={140} height={22} radius={8} /></View>
+                <Skeleton width={44} height={44} radius={15} />
+            </View>
+            <View style={[styles.tabs, { flexDirection: "row", paddingVertical: 4 }]}>
+                {[90, 120, 80].map((w) => <Skeleton key={w} width={w} height={40} radius={14} />)}
+            </View>
+            <View style={{ paddingHorizontal: GUTTER, paddingTop: 16, gap: 14 }}>
+                {[0, 1].map((r) => (
+                    <View key={r} style={styles.row}>
+                        <ProductCardSkeleton width={CARD_W} />
+                        <ProductCardSkeleton width={CARD_W} />
+                    </View>
+                ))}
+            </View>
+        </SafeAreaView>
+    );
 }
 
 type Section = { key: string; title: string | null; items: MenuItem[] };
 type Row = { key: string; kind: "header"; title: string } | { key: string; kind: "row"; items: MenuItem[] };
 
 function ShopCategory({ snap, main, sel }: { snap: Catalog; main: Category; sel?: string }) {
+    const p = useTheme();
+    const styles = useThemedStyles(makeStyles);
     const insets = useSafeAreaInsets();
     const cartCount = useCartStore((s) => s.items.reduce((n, i) => n + i.quantity, 0));
     const listRef = useRef<FlatList<Row>>(null);
@@ -109,7 +137,10 @@ function ShopCategory({ snap, main, sel }: { snap: Catalog; main: Category; sel?
         ];
     }, [snap, main.id, tab, chip]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    // Flatten into rows of 3 for a fast list.
+    // Start downloading this tab's photos straight away (first 40), so they're ready as the customer scrolls.
+    useEffect(() => { prefetchThumbs(sections.flatMap((s) => s.items).slice(0, 40).map((x) => x.image_url)); }, [sections]);
+
+    // Flatten into rows for a fast list.
     const rows: Row[] = useMemo(() => sections.flatMap((s) => {
         const out: Row[] = s.title ? [{ key: `h:${s.key}`, kind: "header", title: s.title }] : [];
         for (let i = 0; i < s.items.length; i += COLS) out.push({ key: `r:${s.key}:${i}`, kind: "row", items: s.items.slice(i, i + COLS) });
@@ -129,13 +160,13 @@ function ShopCategory({ snap, main, sel }: { snap: Catalog; main: Category; sel?
         <SafeAreaView style={styles.screen} edges={["top"]}>
             {/* Header */}
             <View style={styles.header}>
-                <TouchableOpacity style={styles.round} onPress={back} accessibilityLabel="Back"><Ionicons name="chevron-back" size={22} color={INK} /></TouchableOpacity>
+                <TouchableOpacity style={styles.round} onPress={back} accessibilityLabel="Back"><Ionicons name="chevron-back" size={22} color={p.text} /></TouchableOpacity>
                 <Text style={styles.headerTitle} numberOfLines={1}>{main.name}</Text>
                 <TouchableOpacity style={styles.round} onPress={() => router.push({ pathname: "/search", params: { category: main.id } })} accessibilityLabel={`Search ${main.name}`}>
-                    <Ionicons name="search" size={20} color={INK} />
+                    <Ionicons name="search" size={20} color={p.text} />
                 </TouchableOpacity>
                 <TouchableOpacity style={styles.round} onPress={() => router.push("/bag")} accessibilityLabel={`Cart, ${cartCount} items`}>
-                    <Ionicons name="bag-handle-outline" size={20} color={INK} />
+                    <Ionicons name="bag-handle-outline" size={20} color={p.text} />
                     {cartCount > 0 && <View style={styles.badge}><Text style={styles.badgeText}>{cartCount > 99 ? "99+" : cartCount}</Text></View>}
                 </TouchableOpacity>
             </View>
@@ -200,7 +231,7 @@ function ShopCategory({ snap, main, sel }: { snap: Catalog; main: Category; sel?
             {/* Jump anywhere in the category */}
             {tabs.length > 1 && (
                 <TouchableOpacity style={[styles.fab, { bottom: (cartCount ? 90 : 24) + insets.bottom }]} onPress={() => setSheet(true)} activeOpacity={0.9} accessibilityLabel="All categories">
-                    <Ionicons name="grid-outline" size={18} color="#fff" />
+                    <Ionicons name="grid-outline" size={18} color={p.onStrong} />
                     <Text style={styles.fabText}>Categories</Text>
                 </TouchableOpacity>
             )}
@@ -237,6 +268,7 @@ function ShopCategory({ snap, main, sel }: { snap: Catalog; main: Category; sel?
 }
 
 function ProductTile({ item }: { item: MenuItem }) {
+    const styles = useThemedStyles(makeStyles);
     const soldOut = item.is_available === false;
     const ask = priceOnRequest(item);
     const price = ask ? "Price on request" : formatNaira(item.price);
@@ -337,60 +369,60 @@ function ServiceCategory({ id }: { id: string }) {
     );
 }
 
-const styles = StyleSheet.create({
-    screen: { flex: 1, backgroundColor: C.cream },
+const makeStyles = (p: Palette) => StyleSheet.create({
+    screen: { flex: 1, backgroundColor: p.bg },
 
     header: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: GUTTER, paddingTop: 6, paddingBottom: 10 },
-    headerTitle: { flex: 1, fontFamily: F.h, fontSize: 22, color: INK, textAlign: "center" },
-    round: { width: 44, height: 44, borderRadius: 15, backgroundColor: "#fff", alignItems: "center", justifyContent: "center", ...cardShadow },
-    badge: { position: "absolute", top: -4, right: -4, minWidth: 19, height: 19, paddingHorizontal: 4, borderRadius: 10, backgroundColor: ORANGE, borderWidth: 2, borderColor: "#fff", alignItems: "center", justifyContent: "center" },
+    headerTitle: { flex: 1, fontFamily: F.h, fontSize: 22, color: p.text, textAlign: "center" },
+    round: { width: 44, height: 44, borderRadius: 15, backgroundColor: p.card, alignItems: "center", justifyContent: "center", ...shadowFor(p) },
+    badge: { position: "absolute", top: -4, right: -4, minWidth: 19, height: 19, paddingHorizontal: 4, borderRadius: 10, backgroundColor: ORANGE, borderWidth: 2, borderColor: p.card, alignItems: "center", justifyContent: "center" },
     badgeText: { fontFamily: F.bold, fontSize: 9.5, color: "#fff" },
 
     tabsWrap: { paddingVertical: 4 },
     tabs: { paddingHorizontal: GUTTER, gap: 8 },
-    tab: { paddingHorizontal: 16, height: 40, borderRadius: 14, justifyContent: "center", backgroundColor: "#fff" },
-    tabText: { fontFamily: F.semi, fontSize: 14.5, color: C.muted },
-    tabTextOn: { fontFamily: F.bold, color: "#fff" },
-    tabOn: { backgroundColor: INK, ...orangeGlow, shadowColor: INK, shadowOpacity: 0.2 },
+    tab: { paddingHorizontal: 16, height: 40, borderRadius: 14, justifyContent: "center", backgroundColor: p.card },
+    tabText: { fontFamily: F.semi, fontSize: 14.5, color: p.muted },
+    tabTextOn: { fontFamily: F.bold, color: p.onStrong },
+    tabOn: { backgroundColor: p.strong, ...orangeGlow, shadowColor: p.strong, shadowOpacity: p.dark ? 0.35 : 0.2 },
 
     chips: { paddingHorizontal: GUTTER, paddingVertical: 10, gap: 8 },
-    chip: { paddingHorizontal: 15, paddingVertical: 8, borderRadius: 999, backgroundColor: "#fff", borderWidth: 1.5, borderColor: "#F1E7DF" },
-    chipOn: { backgroundColor: C.orangeSoft, borderColor: ORANGE },
-    chipText: { fontFamily: F.bold, fontSize: 13.5, color: INK },
-    chipTextOn: { color: C.orangeText },
+    chip: { paddingHorizontal: 15, paddingVertical: 8, borderRadius: 999, backgroundColor: p.card, borderWidth: 1.5, borderColor: p.line },
+    chipOn: { backgroundColor: p.orangeSoft, borderColor: ORANGE },
+    chipText: { fontFamily: F.bold, fontSize: 13.5, color: p.text },
+    chipTextOn: { color: p.orangeText },
 
-    section: { fontFamily: F.h, fontSize: 21, color: INK, marginTop: 16, marginBottom: 12 },
+    section: { fontFamily: F.h, fontSize: 21, color: p.text, marginTop: 16, marginBottom: 12 },
     row: { flexDirection: "row", gap: GAP, marginBottom: 14 },
     tileWrap: { width: CARD_W },
-    tile: { padding: 6, paddingBottom: 10, borderRadius: 24, backgroundColor: "#fff", ...cardShadow },
-    tileImg: { width: "100%", aspectRatio: 1.08, borderRadius: 19, overflow: "hidden", backgroundColor: "#F1E7DF" },
+    tile: { padding: 6, paddingBottom: 10, borderRadius: 24, backgroundColor: p.card, ...shadowFor(p) },
+    tileImg: { width: "100%", aspectRatio: 1.08, borderRadius: 19, overflow: "hidden", backgroundColor: p.skeleton },
     rating: {
         position: "absolute", top: 8, left: 8, flexDirection: "row", alignItems: "center", gap: 3,
         backgroundColor: "rgba(255,255,255,0.95)", borderRadius: 999, paddingHorizontal: 7, paddingVertical: 3,
     },
-    ratingText: { fontFamily: F.bold, fontSize: 11, color: INK },
-    tileName: { fontFamily: F.bold, fontSize: 14, lineHeight: 18, color: INK, marginTop: 9, marginHorizontal: 4, minHeight: 36 },
+    ratingText: { fontFamily: F.bold, fontSize: 11, color: "#181C2E" },
+    tileName: { fontFamily: F.bold, fontSize: 14, lineHeight: 18, color: p.text, marginTop: 9, marginHorizontal: 4, minHeight: 36 },
     tileFoot: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6, marginTop: 6, marginHorizontal: 4, minHeight: 38 },
-    tilePrice: { flexShrink: 1, fontFamily: F.h, fontSize: 16, color: INK },
-    tileAsk: { fontFamily: F.bold, fontSize: 12, color: C.muted },
+    tilePrice: { flexShrink: 1, fontFamily: F.h, fontSize: 16, color: p.text },
+    tileAsk: { fontFamily: F.bold, fontSize: 12, color: p.muted },
 
     empty: { alignItems: "center", paddingVertical: 60, paddingHorizontal: 30, gap: 10 },
-    emptyIcon: { width: 76, height: 76, borderRadius: 38, backgroundColor: C.orangeSoft, alignItems: "center", justifyContent: "center" },
-    emptyTitle: { fontFamily: F.h, fontSize: 20, color: INK },
-    emptyText: { fontFamily: F.medium, fontSize: 14, color: C.muted, textAlign: "center" },
+    emptyIcon: { width: 76, height: 76, borderRadius: 38, backgroundColor: p.orangeSoft, alignItems: "center", justifyContent: "center" },
+    emptyTitle: { fontFamily: F.h, fontSize: 20, color: p.text },
+    emptyText: { fontFamily: F.medium, fontSize: 14, color: p.muted, textAlign: "center" },
 
     fab: {
-        position: "absolute", right: 16, flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: INK, borderRadius: 999,
+        position: "absolute", right: 16, flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: p.strong, borderRadius: 999,
         paddingHorizontal: 18, paddingVertical: 13, shadowColor: "#000", shadowOpacity: 0.22, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 6,
     },
-    fabText: { fontFamily: F.bold, fontSize: 15, color: "#fff" },
+    fabText: { fontFamily: F.bold, fontSize: 15, color: p.onStrong },
 
     backdrop: { flex: 1, backgroundColor: "rgba(10,12,24,0.45)" },
-    sheet: { backgroundColor: "#fff", borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: 20, paddingTop: 10 },
-    grip: { alignSelf: "center", width: 40, height: 5, borderRadius: 3, backgroundColor: "#E2E2E8", marginBottom: 12 },
-    sheetTitle: { fontFamily: F.h, fontSize: 22, color: INK, marginBottom: 14 },
-    sheetTab: { fontFamily: "Quicksand-Bold", fontSize: 16, color: INK, paddingVertical: 6 },
+    sheet: { backgroundColor: p.card, borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: 20, paddingTop: 10 },
+    grip: { alignSelf: "center", width: 40, height: 5, borderRadius: 3, backgroundColor: p.line, marginBottom: 12 },
+    sheetTitle: { fontFamily: F.h, fontSize: 22, color: p.text, marginBottom: 14 },
+    sheetTab: { fontFamily: "Quicksand-Bold", fontSize: 16, color: p.text, paddingVertical: 6 },
     sheetRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 9, paddingLeft: 12 },
-    sheetRowText: { fontFamily: "Quicksand-SemiBold", fontSize: 14.5, color: "#3A3A44" },
-    sheetCount: { fontFamily: "Quicksand-Bold", fontSize: 12.5, color: "#9A9AA3" },
+    sheetRowText: { fontFamily: "Quicksand-SemiBold", fontSize: 14.5, color: p.text },
+    sheetCount: { fontFamily: "Quicksand-Bold", fontSize: 12.5, color: p.faint },
 });

@@ -11,6 +11,11 @@ const CATALOG = "/storage/v1/object/public/catalog/";
 
 export const thumbUrl = (url?: string | null): string | null => {
     if (!url) return null;
+    // Unsplash photos: ask Unsplash itself for a small square WebP (≈75 KB instead of ≈290 KB).
+    if (url.includes("images.unsplash.com/")) {
+        const u = url.split("?")[0];
+        return `${u}?w=400&h=400&q=60&fm=webp&fit=crop`;
+    }
     const i = url.indexOf(CATALOG);
     if (i < 0 || url.includes(`${CATALOG}thumbs/`)) return url;
     const path = url.slice(i + CATALOG.length).split("?")[0];
