@@ -196,7 +196,7 @@ export default function OrderDetails() {
             added++;
         }
         if (added === 0) return notify('Order again', "These items aren't available anymore.");
-        router.push('/cart');
+        router.push('/bag');
     };
 
     const shareReceipt = () => {

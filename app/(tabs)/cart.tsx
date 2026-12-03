@@ -2,16 +2,18 @@ import { FlatList, Image, Pressable, ScrollView, StyleSheet, Text, TouchableOpac
 import {SafeAreaView} from "react-native-safe-area-context";
 import {router} from "expo-router";
 import {Ionicons} from "@expo/vector-icons";
-import * as Haptics from "expo-haptics";
 import Animated, {FadeIn, FadeInUp} from "react-native-reanimated";
 
 import {useCartStore} from "@/store/cart.store";
 import useAuthStore from "@/store/auth.store";
 import CartItem from "@/components/CartItem";
 import ProductImage from "@/components/ProductImage";
+import QuickAdd from "@/components/QuickAdd";
+import ScalePress from "@/components/ScalePress";
+import {C, F, cardShadow} from "@/lib/theme";
 import {images, standardDeliveryFee} from "@/constants";
 import {formatNaira} from "@/lib/format";
-import {getCampaignProducts, getMenu, getProductsNeedingChoices} from "@/lib/api";
+import {getCampaignProducts, getMenu} from "@/lib/api";
 import useFetch from "@/lib/useFetch";
 import useDeliveryFee from "@/lib/useDeliveryFee";
 import {getAppConfig} from "@/lib/appConfig";
@@ -30,33 +32,18 @@ const Row = ({ label, value, bold }: { label: string; value: string; bold?: bool
 );
 
 /** Small "quick add" product card for the suggestions row. */
-const SuggestionCard = ({ item }: { item: MenuItem }) => {
-    const { addItem } = useCartStore();
-    return (
-        <Pressable style={styles.sugCard} onPress={() => router.push({ pathname: '/menu/[id]', params: { id: item.id } })}>
-            <View style={styles.sugPhoto}>
-                <ProductImage imageUrl={item.image_url} className="size-full" resizeMode="cover" />
-            </View>
-            <Text style={styles.sugName} numberOfLines={2}>{item.name}</Text>
-            <View style={styles.sugBottom}>
-                <Text style={styles.sugPrice}>{priceOnRequest(item) ? 'Price on request' : formatNaira(item.price)}</Text>
-                <Pressable
-                    style={styles.sugAdd}
-                    hitSlop={8}
-                    onPress={async () => {
-                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                        // Cakes need a size/flavour first: open their page instead.
-                        if ((await getProductsNeedingChoices()).has(item.id)) return router.push({ pathname: '/menu/[id]', params: { id: item.id } });
-                        addItem({ id: item.id, name: item.name, price: item.price, image_url: item.image_url, emoji: item.emoji, customizations: [] });
-                    }}
-                    accessibilityLabel={`Add ${item.name} to cart`}
-                >
-                    <Ionicons name="add" size={18} color="#fff" />
-                </Pressable>
-            </View>
-        </Pressable>
-    );
-};
+const SuggestionCard = ({ item }: { item: MenuItem }) => (
+    <ScalePress style={styles.sugCard} onPress={() => router.push({ pathname: '/menu/[id]', params: { id: item.id } })} accessibilityLabel={item.name}>
+        <View style={styles.sugPhoto}>
+            <ProductImage imageUrl={item.image_url} className="size-full" resizeMode="cover" />
+        </View>
+        <Text style={styles.sugName} numberOfLines={2}>{item.name}</Text>
+        <View style={styles.sugBottom}>
+            <Text style={styles.sugPrice} numberOfLines={1}>{priceOnRequest(item) ? 'Price on request' : formatNaira(item.price)}</Text>
+            {item.is_available !== false && <QuickAdd item={item} size={34} />}
+        </View>
+    </ScalePress>
+);
 
 const Suggestions = ({ title, items }: { title: string; items: MenuItem[] }) =>
     items.length === 0 ? null : (
@@ -74,7 +61,17 @@ const Suggestions = ({ title, items }: { title: string; items: MenuItem[] }) =>
         </View>
     );
 
-const Cart = () => {
+/**
+ * The cart. As a tab it has no back button; opened from a shop page (app/bag.tsx) it does,
+ * so the customer goes straight back to where they were.
+ */
+const Cart = ({ showBack = false }: { showBack?: boolean }) => {
+    const edges = showBack ? (['top', 'bottom'] as const) : (['top'] as const);
+    const back = showBack ? (
+        <TouchableOpacity style={styles.back} onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} accessibilityLabel="Back" hitSlop={6}>
+            <Ionicons name="chevron-back" size={22} color={C.ink} />
+        </TouchableOpacity>
+    ) : null;
     const { items, getTotalItems, getTotalPrice, clearCart, saveCartForLater } = useCartStore();
     const { user } = useAuthStore();
     const { data: menu } = useFetch({ fn: getMenu, params: { limit: 12 } });
@@ -118,9 +115,9 @@ const Cart = () => {
     // ---------- Empty state ----------
     if (items.length === 0) {
         return (
-            <SafeAreaView style={styles.screen} edges={['top']}>
+            <SafeAreaView style={styles.screen} edges={edges}>
                 <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 20, paddingBottom: 32 }} showsVerticalScrollIndicator={false}>
-                    <Text style={styles.title}>My Cart</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>{back}<Text style={styles.title}>My Cart</Text></View>
                     <Animated.View entering={FadeIn.duration(400)} style={styles.empty}>
                         <View style={styles.emptyArt}>
                             <Image source={images.emptyState} style={{ width: 170, height: 170 }} resizeMode="contain" />
@@ -140,12 +137,13 @@ const Cart = () => {
 
     // ---------- Cart ----------
     return (
-        <SafeAreaView style={styles.screen} edges={['top']}>
+        <SafeAreaView style={styles.screen} edges={edges}>
             {/* flex: 1 so the scroll area never pushes the checkout bar off-screen */}
             <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 20, paddingBottom: 24 }} showsVerticalScrollIndicator={false}>
                 {/* Header */}
                 <View style={styles.header}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                        {back}
                         <Text style={styles.title}>My Cart</Text>
                         <View style={styles.countPill}>
                             <Text style={styles.countText}>{totalItems} item{totalItems === 1 ? '' : 's'}</Text>
@@ -237,21 +235,22 @@ const Cart = () => {
 }
 
 const styles = StyleSheet.create({
-    screen: { flex: 1, backgroundColor: '#FAFAFA' },
+    screen: { flex: 1, backgroundColor: C.cream },
+    back: { width: 44, height: 44, borderRadius: 15, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', ...cardShadow },
     header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-    title: { fontFamily: 'Quicksand-Bold', fontSize: 26, color: '#181C2E' },
-    countPill: { backgroundColor: '#FFF1E0', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
+    title: { fontFamily: F.h, fontSize: 30, color: C.ink },
+    countPill: { backgroundColor: C.orangeSoft, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
     countText: { fontFamily: 'Quicksand-Bold', fontSize: 12, color: '#FD652A' },
     clear: { fontFamily: 'Quicksand-Bold', fontSize: 14, color: '#F14141' },
     saveRow: {
         flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 14, paddingVertical: 12, paddingHorizontal: 14,
-        borderRadius: 18, backgroundColor: '#fff', borderWidth: 1, borderColor: '#FFE1D3',
+        borderRadius: 20, backgroundColor: '#fff', ...cardShadow,
     },
     saveIcon: { width: 34, height: 34, borderRadius: 12, backgroundColor: '#FFF1EA', alignItems: 'center', justifyContent: 'center' },
     saveTitle: { fontFamily: 'Quicksand-Bold', fontSize: 14, color: '#181C2E' },
     saveSub: { fontFamily: 'Quicksand-Medium', fontSize: 12.5, color: '#878787', marginTop: 1 },
     saveCta: { fontFamily: 'Quicksand-Bold', fontSize: 14, color: '#FD652A' },
-    sectionTitle: { fontFamily: 'Quicksand-Bold', fontSize: 18, color: '#181C2E' },
+    sectionTitle: { fontFamily: F.h, fontSize: 20, color: C.ink },
 
     deliver: {
         flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 8, padding: 14,
@@ -267,48 +266,48 @@ const styles = StyleSheet.create({
     deliverChange: { fontFamily: 'Quicksand-Bold', fontSize: 13, color: 'rgba(255,255,255,0.7)' },
 
     summary: {
-        marginTop: 16, padding: 18, borderRadius: 22, backgroundColor: '#fff',
+        marginTop: 16, padding: 18, borderRadius: 24, backgroundColor: '#fff',
         shadowColor: '#181C2E', shadowOpacity: 0.06, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 2,
     },
     row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
     rowLabel: { fontFamily: 'Quicksand-Medium', fontSize: 14, color: '#878787' },
     rowValue: { fontFamily: 'Quicksand-Bold', fontSize: 14, color: '#181C2E' },
-    rowLabelBold: { fontFamily: 'Quicksand-Bold', fontSize: 17, color: '#181C2E' },
-    rowValueBold: { fontFamily: 'Quicksand-Bold', fontSize: 19, color: '#FD652A' },
+    rowLabelBold: { fontFamily: F.hBold, fontSize: 18, color: C.ink },
+    rowValueBold: { fontFamily: F.h, fontSize: 22, color: C.orangeDeep },
     divider: { height: 1, backgroundColor: '#EFEFF2', marginVertical: 2 },
     payNote: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14, padding: 10, borderRadius: 12, backgroundColor: '#EAF7F0' },
     payNoteText: { flex: 1, fontFamily: 'Quicksand-SemiBold', fontSize: 12.5, color: '#2F9B65' },
     feeNote: { fontFamily: 'Quicksand-Medium', fontSize: 12, color: '#878787', marginTop: 10 },
 
     sugCard: {
-        width: 150, padding: 10, borderRadius: 20, backgroundColor: '#fff',
+        width: 156, padding: 6, paddingBottom: 10, borderRadius: 22, backgroundColor: '#fff',
         shadowColor: '#181C2E', shadowOpacity: 0.06, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 2,
     },
-    sugPhoto: { height: 100, borderRadius: 14, overflow: 'hidden', backgroundColor: '#FFF3E6' },
-    sugName: { fontFamily: 'Quicksand-Bold', fontSize: 13, color: '#181C2E', marginTop: 8, minHeight: 34 },
-    sugBottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 6 },
-    sugPrice: { fontFamily: 'Quicksand-Bold', fontSize: 13, color: '#FD652A' },
+    sugPhoto: { height: 108, borderRadius: 17, overflow: 'hidden', backgroundColor: '#FFF3E6' },
+    sugName: { fontFamily: 'Quicksand-Bold', fontSize: 13, color: '#181C2E', marginTop: 8, marginHorizontal: 4, minHeight: 34 },
+    sugBottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginTop: 6, marginHorizontal: 4 },
+    sugPrice: { flexShrink: 1, fontFamily: F.h, fontSize: 15, color: C.ink },
     sugAdd: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#FD652A', alignItems: 'center', justifyContent: 'center' },
 
     empty: { alignItems: 'center', marginTop: 30, paddingHorizontal: 10 },
-    emptyArt: { width: 220, height: 220, borderRadius: 110, backgroundColor: '#FFF1E0', alignItems: 'center', justifyContent: 'center' },
-    emptyTitle: { fontFamily: 'Quicksand-Bold', fontSize: 22, color: '#181C2E', marginTop: 20 },
+    emptyArt: { width: 220, height: 220, borderRadius: 110, backgroundColor: C.orangeSoft, alignItems: 'center', justifyContent: 'center' },
+    emptyTitle: { fontFamily: F.h, fontSize: 24, color: C.ink, marginTop: 20, textAlign: "center" },
     emptyBody: { fontFamily: 'Quicksand-Medium', fontSize: 14, color: '#878787', textAlign: 'center', marginTop: 6, lineHeight: 20 },
 
     primaryBtn: {
         flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
-        height: 54, paddingHorizontal: 26, marginTop: 20, borderRadius: 999, backgroundColor: '#FD652A',
+        height: 54, paddingHorizontal: 26, marginTop: 20, borderRadius: 20, backgroundColor: '#FD652A',
         shadowColor: '#FD652A', shadowOpacity: 0.35, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, elevation: 4,
     },
-    primaryBtnText: { fontFamily: 'Quicksand-Bold', fontSize: 16, color: '#fff' },
+    primaryBtnText: { fontFamily: F.hBold, fontSize: 17, color: '#fff' },
 
     checkoutBar: {
         flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16,
-        paddingHorizontal: 20, paddingVertical: 12, backgroundColor: '#fff',
-        borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#E6E6EA',
+        paddingHorizontal: 20, paddingVertical: 12, backgroundColor: '#fff', borderTopLeftRadius: 26, borderTopRightRadius: 26,
+        shadowColor: '#181C2E', shadowOpacity: 0.08, shadowRadius: 14, shadowOffset: { width: 0, height: -4 }, elevation: 12,
     },
     barLabel: { fontFamily: 'Quicksand-Medium', fontSize: 12, color: '#878787' },
-    barTotal: { fontFamily: 'Quicksand-Bold', fontSize: 20, color: '#181C2E' },
+    barTotal: { fontFamily: F.h, fontSize: 22, color: C.ink },
     barBtn: { flex: 1, marginTop: 0 },
 });
 

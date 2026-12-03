@@ -354,7 +354,6 @@ export default function ProductOptions({ groups, answers, onChange, startStep = 
                                             </View>
                                             <View style={styles.rowBody}>
                                                 <View style={styles.rowNameLine}>
-                                                    {v.colour ? <Swatch colour={v.colour} size={16} /> : null}
                                                     <Text style={styles.rowName}>{v.name}</Text>
                                                 </View>
                                                 {v.hint ? <Text style={styles.rowHint}>{v.hint}</Text> : null}
@@ -382,7 +381,6 @@ export default function ProductOptions({ groups, answers, onChange, startStep = 
                                         <View key={v.id} style={[styles.row, n > 0 && styles.rowOn]}>
                                             <View style={styles.rowBody}>
                                                 <View style={styles.rowNameLine}>
-                                                    {v.colour ? <Swatch colour={v.colour} size={16} /> : null}
                                                     <Text style={styles.rowName}>{v.name}</Text>
                                                 </View>
                                                 {v.hint ? <Text style={styles.rowHint}>{v.hint}</Text> : null}
@@ -507,7 +505,6 @@ export default function ProductOptions({ groups, answers, onChange, startStep = 
                                             </View>
                                             <View style={styles.rowBody}>
                                                 <View style={styles.rowNameLine}>
-                                                    {v.colour ? <Swatch colour={v.colour} size={16} /> : null}
                                                     <Text style={styles.rowName}>{v.name}</Text>
                                                 </View>
                                                 {v.hint ? <Text style={styles.rowHint}>{v.hint}</Text> : null}
@@ -540,7 +537,6 @@ export default function ProductOptions({ groups, answers, onChange, startStep = 
                                             <View style={styles.cardTick}><Ionicons name="checkmark" size={12} color="#fff" /></View>
                                         )}
                                         <View style={styles.cardNameRow}>
-                                            {v.colour ? <Swatch colour={v.colour} size={16} /> : null}
                                             <Text style={styles.cardName}>{v.name}</Text>
                                         </View>
                                         {v.hint ? <Text style={styles.cardHint}>{v.hint}</Text> : null}

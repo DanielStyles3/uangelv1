@@ -2,6 +2,7 @@ import {Stack} from "expo-router";
 import {StatusBar} from "expo-status-bar";
 import * as SplashScreen from "expo-splash-screen";
 import { useFonts } from 'expo-font';
+import { Outfit_700Bold, Outfit_800ExtraBold } from '@expo-google-fonts/outfit';
 import { useCallback, useEffect, useState } from "react";
 
 import './globals.css';
@@ -23,15 +24,10 @@ Sentry.init({
   dsn: SENTRY_DSN,
   enabled: !!SENTRY_DSN,
 
-  // Adds more context data to events (IP address, cookies, user, etc.)
-  // For more information, visit: https://docs.sentry.io/platforms/react-native/data-management/data-collected/
-  sendDefaultPii: true,
-
-  // Configure Session Replay
-  // Record every session while developing, but only 10% in production builds.
-  replaysSessionSampleRate: __DEV__ ? 1 : 0.1,
-  replaysOnErrorSampleRate: 1,
-  integrations: [Sentry.mobileReplayIntegration(), Sentry.feedbackIntegration()],
+  sendDefaultPii: false,
+  replaysSessionSampleRate: __DEV__ ? 1 : 0,
+  replaysOnErrorSampleRate: __DEV__ ? 1 : 0,
+  integrations: __DEV__ ? [Sentry.mobileReplayIntegration(), Sentry.feedbackIntegration()] : [],
 
   // uncomment the line below to enable Spotlight (https://spotlightjs.com)
   // spotlight: __DEV__,
@@ -47,6 +43,9 @@ export default Sentry.wrap(function RootLayout() {
     "Quicksand-Regular": require('../assets/fonts/Quicksand-Regular.ttf'),
     "Quicksand-SemiBold": require('../assets/fonts/Quicksand-SemiBold.ttf'),
     "Quicksand-Light": require('../assets/fonts/Quicksand-Light.ttf'),
+    // Headings (see lib/theme.ts).
+    "Outfit-Bold": Outfit_700Bold,
+    "Outfit-ExtraBold": Outfit_800ExtraBold,
   });
 
   useEffect(() => {

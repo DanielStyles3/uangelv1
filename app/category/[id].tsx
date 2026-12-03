@@ -4,24 +4,30 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 import { router, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
+import Animated from "react-native-reanimated";
 
+import CartBar from "@/components/CartBar";
 import CategoryCard from "@/components/CategoryCard";
 import CustomButton from "@/components/CustomButton";
 import CustomHeader from "@/components/CustomHeader";
 import ProductImage from "@/components/ProductImage";
+import QuickAdd from "@/components/QuickAdd";
+import ScalePress from "@/components/ScalePress";
 import SubcategoryTile from "@/components/SubcategoryTile";
-import { getCategory, getProductsNeedingChoices, getSubcategories } from "@/lib/api";
+import { getCategory, getSubcategories } from "@/lib/api";
 import { Catalog, childrenOf, countIn, pathTo, priceOnRequest, productsIn, snapCategory, snapSubcategories, treeIds } from "@/lib/catalog";
 import { formatNaira } from "@/lib/format";
+import { riseIn } from "@/lib/motion";
+import { C, F, cardShadow, orangeGlow } from "@/lib/theme";
 import useCatalog from "@/lib/useCatalog";
 import useFetch from "@/lib/useFetch";
 import { useCartStore } from "@/store/cart.store";
 import { Category, MenuItem } from "@/type";
 
-const ORANGE = "#FD652A";
-const INK = "#181C2E";
+const ORANGE = C.orange;
+const INK = C.ink;
 const GUTTER = 16;
-const COLS = 3;
+const COLS = 2;
 const GAP = 10;
 const CARD_W = (Dimensions.get("window").width - GUTTER * 2 - GAP * (COLS - 1)) / COLS;
 
@@ -50,7 +56,6 @@ type Row = { key: string; kind: "header"; title: string } | { key: string; kind:
 function ShopCategory({ snap, main, sel }: { snap: Catalog; main: Category; sel?: string }) {
     const insets = useSafeAreaInsets();
     const cartCount = useCartStore((s) => s.items.reduce((n, i) => n + i.quantity, 0));
-    const addItem = useCartStore((s) => s.addItem);
     const listRef = useRef<FlatList<Row>>(null);
 
     // Only branches that actually hold products.
@@ -117,15 +122,6 @@ function ShopCategory({ snap, main, sel }: { snap: Catalog; main: Category; sel?
         listRef.current?.scrollToOffset({ offset: 0, animated: false });
     };
 
-    const quickAdd = async (item: MenuItem) => {
-        // Cakes etc. need a size/flavour first: open their page instead.
-        if ((await getProductsNeedingChoices()).has(item.id)) {
-            return router.push({ pathname: "/menu/[id]", params: { id: item.id } });
-        }
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-        addItem({ id: item.id, name: item.name, price: Number(item.price), image_url: item.image_url, emoji: item.emoji, customizations: [] });
-    };
-
     const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
     const empty = countIn(snap, main.id) === 0;
 
@@ -138,7 +134,7 @@ function ShopCategory({ snap, main, sel }: { snap: Catalog; main: Category; sel?
                 <TouchableOpacity style={styles.round} onPress={() => router.push({ pathname: "/search", params: { category: main.id } })} accessibilityLabel={`Search ${main.name}`}>
                     <Ionicons name="search" size={20} color={INK} />
                 </TouchableOpacity>
-                <TouchableOpacity style={styles.round} onPress={() => router.push("/cart")} accessibilityLabel={`Cart, ${cartCount} items`}>
+                <TouchableOpacity style={styles.round} onPress={() => router.push("/bag")} accessibilityLabel={`Cart, ${cartCount} items`}>
                     <Ionicons name="bag-handle-outline" size={20} color={INK} />
                     {cartCount > 0 && <View style={styles.badge}><Text style={styles.badgeText}>{cartCount > 99 ? "99+" : cartCount}</Text></View>}
                 </TouchableOpacity>
@@ -151,9 +147,8 @@ function ShopCategory({ snap, main, sel }: { snap: Catalog; main: Category; sel?
                         {tabs.map((t) => {
                             const on = t.id === tab?.id;
                             return (
-                                <TouchableOpacity key={t.id} onPress={() => !on && choose(t.id, undefined)} style={styles.tab} accessibilityRole="tab" accessibilityState={{ selected: on }}>
+                                <TouchableOpacity key={t.id} onPress={() => !on && choose(t.id, undefined)} style={[styles.tab, on && styles.tabOn]} accessibilityRole="tab" accessibilityState={{ selected: on }}>
                                     <Text style={[styles.tabText, on && styles.tabTextOn]} numberOfLines={1}>{t.name}</Text>
-                                    <View style={[styles.tabLine, on && { backgroundColor: INK }]} />
                                 </TouchableOpacity>
                             );
                         })}
@@ -182,14 +177,14 @@ function ShopCategory({ snap, main, sel }: { snap: Catalog; main: Category; sel?
                 ref={listRef}
                 data={rows}
                 keyExtractor={(r) => r.key}
-                renderItem={({ item: r }) => r.kind === "header"
-                    ? <Text style={styles.section}>{r.title}</Text>
+                renderItem={({ item: r, index }) => r.kind === "header"
+                    ? <Animated.Text entering={riseIn(index, 50)} style={styles.section}>{r.title}</Animated.Text>
                     : (
-                        <View style={styles.row}>
-                            {r.items.map((p) => <ProductTile key={p.id} item={p} onAdd={quickAdd} />)}
-                        </View>
+                        <Animated.View entering={riseIn(index, 50)} style={styles.row}>
+                            {r.items.map((p) => <ProductTile key={p.id} item={p} />)}
+                        </Animated.View>
                     )}
-                contentContainerStyle={{ paddingHorizontal: GUTTER, paddingTop: 6, paddingBottom: 110 + insets.bottom }}
+                contentContainerStyle={{ paddingHorizontal: GUTTER, paddingTop: 6, paddingBottom: (cartCount ? 190 : 110) + insets.bottom }}
                 showsVerticalScrollIndicator={false}
                 initialNumToRender={8}
                 windowSize={9}
@@ -204,11 +199,13 @@ function ShopCategory({ snap, main, sel }: { snap: Catalog; main: Category; sel?
 
             {/* Jump anywhere in the category */}
             {tabs.length > 1 && (
-                <TouchableOpacity style={[styles.fab, { bottom: 24 + insets.bottom }]} onPress={() => setSheet(true)} activeOpacity={0.9} accessibilityLabel="All categories">
-                    <Ionicons name="grid-outline" size={18} color={INK} />
+                <TouchableOpacity style={[styles.fab, { bottom: (cartCount ? 90 : 24) + insets.bottom }]} onPress={() => setSheet(true)} activeOpacity={0.9} accessibilityLabel="All categories">
+                    <Ionicons name="grid-outline" size={18} color="#fff" />
                     <Text style={styles.fabText}>Categories</Text>
                 </TouchableOpacity>
             )}
+
+            <CartBar bottom={12 + insets.bottom} />
 
             <Modal visible={sheet} transparent animationType="slide" onRequestClose={() => setSheet(false)}>
                 <Pressable style={styles.backdrop} onPress={() => setSheet(false)} />
@@ -239,22 +236,27 @@ function ShopCategory({ snap, main, sel }: { snap: Catalog; main: Category; sel?
     );
 }
 
-function ProductTile({ item, onAdd }: { item: MenuItem; onAdd: (p: MenuItem) => void }) {
+function ProductTile({ item }: { item: MenuItem }) {
     const soldOut = item.is_available === false;
-    const price = priceOnRequest(item) ? "Price on request" : formatNaira(item.price);
+    const ask = priceOnRequest(item);
+    const price = ask ? "Price on request" : formatNaira(item.price);
     return (
-        <Pressable style={styles.tile} onPress={() => router.push({ pathname: "/menu/[id]", params: { id: item.id } })} accessibilityLabel={`${item.name}, ${price}${soldOut ? ", sold out" : ""}`}>
+        <ScalePress wrapStyle={styles.tileWrap} style={styles.tile} onPress={() => router.push({ pathname: "/menu/[id]", params: { id: item.id } })} accessibilityLabel={`${item.name}, ${price}${soldOut ? ", sold out" : ""}`}>
             <View style={[styles.tileImg, soldOut && { opacity: 0.45 }]}>
                 <ProductImage imageUrl={item.image_url} resizeMode="cover" />
-                {!soldOut && (
-                    <TouchableOpacity style={styles.plus} onPress={() => onAdd(item)} hitSlop={6} accessibilityLabel={`Add ${item.name} to cart`}>
-                        <Ionicons name="add" size={20} color={INK} />
-                    </TouchableOpacity>
-                )}
+                {item.rating ? (
+                    <View style={styles.rating}>
+                        <Ionicons name="star" size={11} color="#F5A300" />
+                        <Text style={styles.ratingText}>{Number(item.rating).toFixed(1)}</Text>
+                    </View>
+                ) : null}
             </View>
             <Text style={styles.tileName} numberOfLines={2}>{item.name}</Text>
-            <Text style={styles.tilePrice}>{soldOut ? "Sold out" : price}</Text>
-        </Pressable>
+            <View style={styles.tileFoot}>
+                <Text style={[styles.tilePrice, (ask || soldOut) && styles.tileAsk]} numberOfLines={1}>{soldOut ? "Sold out" : price}</Text>
+                {!soldOut && <QuickAdd item={item} size={36} />}
+            </View>
+        </ScalePress>
     );
 }
 
@@ -336,53 +338,57 @@ function ServiceCategory({ id }: { id: string }) {
 }
 
 const styles = StyleSheet.create({
-    screen: { flex: 1, backgroundColor: "#fff" },
+    screen: { flex: 1, backgroundColor: C.cream },
 
     header: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: GUTTER, paddingTop: 6, paddingBottom: 10 },
-    headerTitle: { flex: 1, fontFamily: "Quicksand-Bold", fontSize: 18, color: INK, textAlign: "center" },
-    round: { width: 42, height: 42, borderRadius: 21, backgroundColor: "#F3F3F6", alignItems: "center", justifyContent: "center" },
-    badge: { position: "absolute", top: -3, right: -3, minWidth: 18, height: 18, paddingHorizontal: 4, borderRadius: 9, backgroundColor: ORANGE, borderWidth: 2, borderColor: "#fff", alignItems: "center", justifyContent: "center" },
-    badgeText: { fontFamily: "Quicksand-Bold", fontSize: 9.5, color: "#fff" },
+    headerTitle: { flex: 1, fontFamily: F.h, fontSize: 22, color: INK, textAlign: "center" },
+    round: { width: 44, height: 44, borderRadius: 15, backgroundColor: "#fff", alignItems: "center", justifyContent: "center", ...cardShadow },
+    badge: { position: "absolute", top: -4, right: -4, minWidth: 19, height: 19, paddingHorizontal: 4, borderRadius: 10, backgroundColor: ORANGE, borderWidth: 2, borderColor: "#fff", alignItems: "center", justifyContent: "center" },
+    badgeText: { fontFamily: F.bold, fontSize: 9.5, color: "#fff" },
 
-    tabsWrap: { borderBottomWidth: 1, borderBottomColor: "#ECECF0" },
-    tabs: { paddingHorizontal: GUTTER, gap: 22 },
-    tab: { paddingTop: 6 },
-    tabText: { fontFamily: "Quicksand-SemiBold", fontSize: 15, color: "#5B5B66", paddingBottom: 10 },
-    tabTextOn: { fontFamily: "Quicksand-Bold", color: INK },
-    tabLine: { height: 3, borderRadius: 2, backgroundColor: "transparent" },
+    tabsWrap: { paddingVertical: 4 },
+    tabs: { paddingHorizontal: GUTTER, gap: 8 },
+    tab: { paddingHorizontal: 16, height: 40, borderRadius: 14, justifyContent: "center", backgroundColor: "#fff" },
+    tabText: { fontFamily: F.semi, fontSize: 14.5, color: C.muted },
+    tabTextOn: { fontFamily: F.bold, color: "#fff" },
+    tabOn: { backgroundColor: INK, ...orangeGlow, shadowColor: INK, shadowOpacity: 0.2 },
 
-    chips: { paddingHorizontal: GUTTER, paddingVertical: 12, gap: 8 },
-    chip: { paddingHorizontal: 16, paddingVertical: 9, borderRadius: 999, backgroundColor: "#F3F3F6" },
-    chipOn: { backgroundColor: ORANGE },
-    chipText: { fontFamily: "Quicksand-Bold", fontSize: 13.5, color: INK },
-    chipTextOn: { color: "#fff" },
+    chips: { paddingHorizontal: GUTTER, paddingVertical: 10, gap: 8 },
+    chip: { paddingHorizontal: 15, paddingVertical: 8, borderRadius: 999, backgroundColor: "#fff", borderWidth: 1.5, borderColor: "#F1E7DF" },
+    chipOn: { backgroundColor: C.orangeSoft, borderColor: ORANGE },
+    chipText: { fontFamily: F.bold, fontSize: 13.5, color: INK },
+    chipTextOn: { color: C.orangeText },
 
-    section: { fontFamily: "Quicksand-Bold", fontSize: 20, color: INK, marginTop: 18, marginBottom: 12 },
-    row: { flexDirection: "row", gap: GAP, marginBottom: 16 },
-    tile: { width: CARD_W },
-    tileImg: { width: "100%", aspectRatio: 1, borderRadius: 16, overflow: "hidden", backgroundColor: "#F5F5F7" },
-    plus: {
-        position: "absolute", right: 6, bottom: 6, width: 32, height: 32, borderRadius: 16, backgroundColor: "#fff", alignItems: "center", justifyContent: "center",
-        shadowColor: "#000", shadowOpacity: 0.15, shadowRadius: 5, shadowOffset: { width: 0, height: 2 }, elevation: 3,
+    section: { fontFamily: F.h, fontSize: 21, color: INK, marginTop: 16, marginBottom: 12 },
+    row: { flexDirection: "row", gap: GAP, marginBottom: 14 },
+    tileWrap: { width: CARD_W },
+    tile: { padding: 6, paddingBottom: 10, borderRadius: 24, backgroundColor: "#fff", ...cardShadow },
+    tileImg: { width: "100%", aspectRatio: 1.08, borderRadius: 19, overflow: "hidden", backgroundColor: "#F1E7DF" },
+    rating: {
+        position: "absolute", top: 8, left: 8, flexDirection: "row", alignItems: "center", gap: 3,
+        backgroundColor: "rgba(255,255,255,0.95)", borderRadius: 999, paddingHorizontal: 7, paddingVertical: 3,
     },
-    tileName: { fontFamily: "Quicksand-SemiBold", fontSize: 13, lineHeight: 17, color: INK, marginTop: 8, minHeight: 34 },
-    tilePrice: { fontFamily: "Quicksand-Bold", fontSize: 13, color: INK, marginTop: 2 },
+    ratingText: { fontFamily: F.bold, fontSize: 11, color: INK },
+    tileName: { fontFamily: F.bold, fontSize: 14, lineHeight: 18, color: INK, marginTop: 9, marginHorizontal: 4, minHeight: 36 },
+    tileFoot: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6, marginTop: 6, marginHorizontal: 4, minHeight: 38 },
+    tilePrice: { flexShrink: 1, fontFamily: F.h, fontSize: 16, color: INK },
+    tileAsk: { fontFamily: F.bold, fontSize: 12, color: C.muted },
 
     empty: { alignItems: "center", paddingVertical: 60, paddingHorizontal: 30, gap: 10 },
-    emptyIcon: { width: 76, height: 76, borderRadius: 38, backgroundColor: "#FFF1E0", alignItems: "center", justifyContent: "center" },
-    emptyTitle: { fontFamily: "Quicksand-Bold", fontSize: 18, color: INK },
-    emptyText: { fontFamily: "Quicksand-Medium", fontSize: 14, color: "#878787", textAlign: "center" },
+    emptyIcon: { width: 76, height: 76, borderRadius: 38, backgroundColor: C.orangeSoft, alignItems: "center", justifyContent: "center" },
+    emptyTitle: { fontFamily: F.h, fontSize: 20, color: INK },
+    emptyText: { fontFamily: F.medium, fontSize: 14, color: C.muted, textAlign: "center" },
 
     fab: {
-        position: "absolute", right: 16, flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "#fff", borderRadius: 999,
-        paddingHorizontal: 18, paddingVertical: 13, shadowColor: "#000", shadowOpacity: 0.18, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 6,
+        position: "absolute", right: 16, flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: INK, borderRadius: 999,
+        paddingHorizontal: 18, paddingVertical: 13, shadowColor: "#000", shadowOpacity: 0.22, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 6,
     },
-    fabText: { fontFamily: "Quicksand-Bold", fontSize: 15, color: INK },
+    fabText: { fontFamily: F.bold, fontSize: 15, color: "#fff" },
 
     backdrop: { flex: 1, backgroundColor: "rgba(10,12,24,0.45)" },
-    sheet: { backgroundColor: "#fff", borderTopLeftRadius: 26, borderTopRightRadius: 26, paddingHorizontal: 20, paddingTop: 10 },
+    sheet: { backgroundColor: "#fff", borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: 20, paddingTop: 10 },
     grip: { alignSelf: "center", width: 40, height: 5, borderRadius: 3, backgroundColor: "#E2E2E8", marginBottom: 12 },
-    sheetTitle: { fontFamily: "Quicksand-Bold", fontSize: 20, color: INK, marginBottom: 14 },
+    sheetTitle: { fontFamily: F.h, fontSize: 22, color: INK, marginBottom: 14 },
     sheetTab: { fontFamily: "Quicksand-Bold", fontSize: 16, color: INK, paddingVertical: 6 },
     sheetRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 9, paddingLeft: 12 },
     sheetRowText: { fontFamily: "Quicksand-SemiBold", fontSize: 14.5, color: "#3A3A44" },

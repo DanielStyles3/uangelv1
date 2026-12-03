@@ -115,15 +115,15 @@ const styles = StyleSheet.create({
     barLabel: { color: "rgba(255,255,255,0.92)", fontFamily: "Quicksand-Bold", fontSize: 10.5 },
     slide: {
         width: SLIDE_W,
-        height: 170,
-        borderRadius: 26,
+        height: 176,
+        borderRadius: 28,
         overflow: "hidden",
         flexDirection: "row",
         alignItems: "center",
     },
     copy: { flex: 1, paddingLeft: 20, paddingRight: 8, gap: 6, zIndex: 2 },
     eyebrow: { color: "rgba(255,255,255,0.85)", fontFamily: "Quicksand-Bold", fontSize: 11, letterSpacing: 1.5, textTransform: "uppercase" },
-    title: { color: "#fff", fontFamily: "Quicksand-Bold", fontSize: 20, lineHeight: 24 },
+    title: { color: "#fff", fontFamily: "Outfit-ExtraBold", fontSize: 21, lineHeight: 25 },
     cta: {
         flexDirection: "row",
         alignItems: "center",
@@ -135,7 +135,7 @@ const styles = StyleSheet.create({
         borderRadius: 999,
         marginTop: 4,
     },
-    ctaText: { fontFamily: "Quicksand-Bold", fontSize: 12 },
+    ctaText: { fontFamily: "Quicksand-Bold", fontSize: 13 },
     photoWrap: {
         width: 130,
         height: 150,
@@ -158,8 +158,8 @@ const styles = StyleSheet.create({
         top: -70,
     },
     dots: { flexDirection: "row", justifyContent: "center", gap: 6, marginTop: 12 },
-    dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: "#E2E2E8" },
-    dotActive: { width: 20, backgroundColor: "#FD652A" },
+    dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: "#E8D9CF" },
+    dotActive: { width: 22, backgroundColor: "#FD652A" },
 });
 
 export default PromoCarousel;

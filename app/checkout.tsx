@@ -18,11 +18,17 @@ import useFetch from "@/lib/useFetch";
 import { openPayment } from "@/lib/payments";
 import useDeliveryFee from "@/lib/useDeliveryFee";
 import { Ionicons } from "@expo/vector-icons";
+import Animated from "react-native-reanimated";
+import { riseIn } from "@/lib/motion";
+import { C, F, T, cardShadow } from "@/lib/theme";
 import { useCartStore } from "@/store/cart.store";
 import useAuthStore from "@/store/auth.store";
 import { CheckoutPaymentMethod, DeliveryPlan } from "@/type";
 
 import { notify } from "@/lib/notice";
+
+/** White rounded card that groups a checkout section on the cream background. */
+const CARD = { backgroundColor: "#fff", borderRadius: 24, padding: 18, gap: 14, ...cardShadow } as const;
 
 const loadQuote = ({ ids }: { ids: string }) => getDeliveryQuote(ids.split(','));
 
@@ -40,18 +46,18 @@ const PaymentOption = ({ icon, title, body, selected, onPress }: {
         accessibilityState={{ checked: selected }}
         style={{
             borderRadius: 20, padding: 16, flexDirection: 'row', alignItems: 'center', gap: 14, borderWidth: 1.5,
-            backgroundColor: selected ? '#0BA4DB14' : '#fff', borderColor: selected ? '#0BA4DB' : '#E4E4EA',
+            backgroundColor: selected ? C.orangeSoft : '#fff', borderColor: selected ? C.orange : '#F1E7DF',
         }}
     >
-        <View style={{ width: 46, height: 46, borderRadius: 14, backgroundColor: selected ? '#0BA4DB' : '#F3F3F6', alignItems: 'center', justifyContent: 'center' }}>
+        <View style={{ width: 46, height: 46, borderRadius: 14, backgroundColor: selected ? C.orange : '#F6EFEA', alignItems: 'center', justifyContent: 'center' }}>
             <Ionicons name={icon} size={22} color={selected ? '#fff' : '#878787'} />
         </View>
         <View style={{ flex: 1 }}>
-            <Text className="paragraph-bold text-dark-100">{title}</Text>
+            <Text style={{ fontFamily: F.hBold, fontSize: 16, color: C.ink }}>{title}</Text>
             <Text className="body-regular text-gray-200">{body}</Text>
         </View>
-        <View style={{ width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: selected ? '#0BA4DB' : '#C4C4CC', alignItems: 'center', justifyContent: 'center' }}>
-            {selected && <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: '#0BA4DB' }} />}
+        <View style={{ width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: selected ? C.orange : '#C4C4CC', alignItems: 'center', justifyContent: 'center' }}>
+            {selected && <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: C.orange }} />}
         </View>
     </TouchableOpacity>
 );
@@ -173,7 +179,7 @@ export default function Checkout() {
     };
 
     return (
-        <SafeAreaView className="flex-1 bg-white">
+        <SafeAreaView style={{ flex: 1, backgroundColor: C.cream }}>
             <KeyboardAvoidingView className="flex-1" behavior="padding">
                 <ScrollView contentContainerClassName="px-5 pt-5 pb-16 gap-6" keyboardShouldPersistTaps="handled">
                     <CustomHeader title="Checkout" showSearch={false} />
@@ -278,8 +284,8 @@ export default function Checkout() {
                             </View>
                         </View>
                     ) : (
-                    <View className="gap-6 -mt-4">
-                        <Text className="h3-bold text-dark-100">Delivery address</Text>
+                    <Animated.View entering={riseIn(1)} style={[CARD, { gap: 18, marginTop: -8 }]}>
+                        <Text style={T.h2}>Delivery address</Text>
                         <CustomInput
                             label="Street address"
                             placeholder="e.g. 12 Admiralty Way"
@@ -324,13 +330,13 @@ export default function Checkout() {
                             </View>
                             <Text className="paragraph-medium text-dark-100">Save as my default address</Text>
                         </TouchableOpacity>
-                    </View>
+                    </Animated.View>
                     )}
 
                     {/* Mixed cart: groceries / Local Market come next day, so choose one delivery or two. */}
                     {mixed && quote && (
                         <View className="gap-3">
-                            <Text className="h3-bold text-dark-100">Delivery</Text>
+                            <Text style={T.h2}>Delivery</Text>
                             <Text className="body-regular text-gray-200">Groceries and Local Market items are delivered the next day. How would you like your order?</Text>
                             <PaymentOption
                                 icon="cube"
@@ -354,13 +360,13 @@ export default function Checkout() {
                     {/* Extra questions the admin added (Admin › App settings › Checkout questions) */}
                     {extraQuestions.length > 0 && (
                         <View className="gap-3">
-                            <Text className="h3-bold text-dark-100">A few more details</Text>
+                            <Text style={T.h2}>A few more details</Text>
                             <FormQuestions questions={extraQuestions} answers={extra} onChange={setExtra} />
                         </View>
                     )}
 
-                    <View className="gap-3">
-                        <Text className="h3-bold text-dark-100">Payment</Text>
+                    <Animated.View entering={riseIn(2)} style={{ gap: 12 }}>
+                        <Text style={T.h2}>Payment</Text>
                         <PaymentOption
                             icon="shield-checkmark"
                             title="Pay everything now"
@@ -378,10 +384,10 @@ export default function Checkout() {
                             onPress={() => setPaymentMethod('pay_on_delivery')}
                         />}
                         <Text className="body-regular text-gray-200">{getAppConfig().texts.checkoutPayNote}</Text>
-                    </View>
+                    </Animated.View>
 
-                    <View className="border border-gray-200 p-5 rounded-2xl">
-                        <Text className="h3-bold text-dark-100 mb-3">Order summary</Text>
+                    <Animated.View entering={riseIn(3)} style={[CARD, { gap: 0 }]}>
+                        <Text style={[T.h2, { marginBottom: 12 }]}>Order summary</Text>
                         {items.map((item) => (
                             <PaymentInfoStripe
                                 key={[item.id, ...(item.customizations ?? []).map((c) => `${c.id}x${c.qty ?? 1}${c.text ?? ''}`)].join('|')}
@@ -415,7 +421,7 @@ export default function Checkout() {
                                 <PaymentInfoStripe label="Pay the rider on delivery" value={formatNaira(subtotal)} />
                             </>
                         )}
-                    </View>
+                    </Animated.View>
 
                     <CustomButton
                         title={feeReady ? `Pay ${formatNaira(payNow)} now with Paystack` : 'Pay now with Paystack'}

@@ -7,6 +7,7 @@ import { useCartStore } from "@/store/cart.store";
 import { CartItemType } from "@/type";
 import { extraLabel, formatNaira } from "@/lib/format";
 import ProductImage from "@/components/ProductImage";
+import { C, F } from "@/lib/theme";
 
 const tap = () => Haptics.selectionAsync().catch(() => {});
 
@@ -56,7 +57,7 @@ const CartItem = ({ item, index = 0 }: { item: CartItemType; index?: number }) =
                             accessibilityRole="button"
                             accessibilityLabel={item.quantity === 1 ? `Remove ${item.name}` : `Decrease ${item.name}`}
                         >
-                            <Ionicons name={item.quantity === 1 ? "trash-outline" : "remove"} size={16} color="#181C2E" />
+                            <Ionicons name={item.quantity === 1 ? "trash-outline" : "remove"} size={16} color="#fff" />
                         </Pressable>
                         <Text style={styles.qty}>{item.quantity}</Text>
                         <Pressable
@@ -81,7 +82,7 @@ const styles = StyleSheet.create({
         gap: 14,
         padding: 12,
         marginBottom: 12,
-        borderRadius: 22,
+        borderRadius: 24,
         backgroundColor: "#fff",
         shadowColor: "#181C2E",
         shadowOpacity: 0.07,
@@ -92,16 +93,16 @@ const styles = StyleSheet.create({
     photo: { width: 92, height: 92, borderRadius: 18, overflow: "hidden", backgroundColor: "#FFF3E6" },
     body: { flex: 1, justifyContent: "space-between" },
     topRow: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
-    name: { flex: 1, fontFamily: "Quicksand-Bold", fontSize: 15, color: "#181C2E", lineHeight: 19 },
+    name: { flex: 1, fontFamily: F.hBold, fontSize: 16, color: "#181C2E", lineHeight: 19 },
     remove: { width: 26, height: 26, borderRadius: 13, backgroundColor: "#F3F3F6", alignItems: "center", justifyContent: "center" },
     addons: { fontFamily: "Quicksand-Medium", fontSize: 12, color: "#878787", marginTop: 2 },
     unit: { fontFamily: "Quicksand-Medium", fontSize: 12, color: "#878787", marginTop: 2 },
     bottomRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 8 },
-    stepper: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: "#F3F3F6", borderRadius: 999, padding: 3 },
-    stepBtn: { width: 30, height: 30, borderRadius: 15, backgroundColor: "#fff", alignItems: "center", justifyContent: "center" },
+    stepper: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: C.ink, borderRadius: 14, padding: 3 },
+    stepBtn: { width: 30, height: 30, borderRadius: 11, backgroundColor: "rgba(255,255,255,0.12)", alignItems: "center", justifyContent: "center" },
     stepBtnPlus: { backgroundColor: "#FD652A" },
-    qty: { minWidth: 16, textAlign: "center", fontFamily: "Quicksand-Bold", fontSize: 15, color: "#181C2E" },
-    total: { fontFamily: "Quicksand-Bold", fontSize: 16, color: "#FD652A" },
+    qty: { minWidth: 16, textAlign: "center", fontFamily: F.bold, fontSize: 15, color: "#fff" },
+    total: { fontFamily: F.h, fontSize: 17, color: C.ink },
 });
 
 export default CartItem;
