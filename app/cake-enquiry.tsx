@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { KeyboardAvoidingView, Linking, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Redirect, router, useLocalSearchParams } from "expo-router";
@@ -17,6 +17,7 @@ import { formatNigerianPhone, normalizeNigerianPhone } from "@/lib/format";
 import { notify } from "@/lib/notice";
 import useFetch from "@/lib/useFetch";
 import useAuthStore from "@/store/auth.store";
+import { CartCustomization } from "@/type";
 
 type IconName = keyof typeof Ionicons.glyphMap;
 
@@ -37,7 +38,16 @@ const digitsOnly = (s: string) => s.replace(/[^\d]/g, "");
  * Opened with ?productId= (the cake they liked).
  */
 export default function CakeEnquiry() {
-    const { productId } = useLocalSearchParams<{ productId?: string }>();
+    const { productId, choices } = useLocalSearchParams<{ productId?: string; choices?: string }>();
+    // Choices already made on the product page (size, flavour…, add-ons and extras), so they aren't asked twice.
+    const carried = useMemo(() => {
+        try {
+            const c = choices ? JSON.parse(choices) : null;
+            return { answers: (c?.answers ?? null) as OptionAnswers | null, addons: (c?.addons ?? []) as CartCustomization[] };
+        } catch {
+            return { answers: null, addons: [] as CartCustomization[] };
+        }
+    }, [choices]);
     const { user, isAuthenticated } = useAuthStore();
     const insets = useSafeAreaInsets();
 
@@ -47,7 +57,11 @@ export default function CakeEnquiry() {
     // The cake's own questions from the admin (shape, flavour, colours, message…), asked in the enquiry too.
     const { data: optionData } = useFetch({ fn: getProductOptions, params: { id: productId ?? "" }, skip: !productId, key: "shop:options" });
     const groups = answerableGroups(optionData ?? []);
-    const [answers, setAnswers] = useState<OptionAnswers>({ picks: {}, texts: {} });
+    const [answers, setAnswers] = useState<OptionAnswers>(() => carried.answers ?? { picks: {}, texts: {} });
+    const addonLines = carried.addons.map((c) => ({
+        question: c.type === "side" ? "Extras" : "Add-ons",
+        answer: (c.qty ?? 1) > 1 ? `${c.qty}× ${c.name}` : c.name,
+    }));
 
     const [date, setDate] = useState<Date | null>(null);
     const [guests, setGuests] = useState("");
@@ -109,6 +123,7 @@ export default function CakeEnquiry() {
                     `Tiers: ${tiers}`,
                     budgetNum ? null : "Budget: not given",
                     ideas.trim() ? `Design ideas: ${ideas.trim()}` : null,
+                    ...addonLines.map((l) => `${l.question}: ${l.answer}`),
                 ].filter(Boolean).join("\n"),
                 event_time: null,
                 venue_type: null,
@@ -121,7 +136,7 @@ export default function CakeEnquiry() {
                     // A photo: the link, so the team can open it; "how many": "3× Candles".
                     if (c.type === "photo") return { question: q, answer: c.text ?? a };
                     return { question: q, answer: (c.qty ?? 1) > 1 ? `${c.qty}× ${a}` : a };
-                }),
+                }).concat(addonLines),
             });
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
             setSent(true);
@@ -229,6 +244,18 @@ export default function CakeEnquiry() {
                             <Text style={styles.eyebrow}>YOUR CAKE</Text>
                             <ProductOptions groups={groups} answers={answers} onChange={setAnswers} startStep={1} hidePrices />
                         </View>
+                    )}
+
+                    {addonLines.length > 0 && (
+                        <Field title="Add-ons & extras" hint="From the product page. Go back to change them.">
+                            <View style={styles.chips}>
+                                {addonLines.map((l) => (
+                                    <View key={`${l.question}${l.answer}`} style={[styles.chip, styles.chipOn]}>
+                                        <Text style={[styles.chipText, { color: ORANGE }]}>{l.answer}</Text>
+                                    </View>
+                                ))}
+                            </View>
+                        </Field>
                     )}
 
                     <Field title="Design ideas" hint="Colours, flavours, theme, flowers… You can also send photos on WhatsApp.">

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Dimensions, FlatList, Linking, Share, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Href, router, useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import Animated, {
@@ -232,9 +232,13 @@ export default function ProductDetails() {
     const enquiry = !!subcategory?.enquiry_only || !!parentCategory?.enquiry_only || branch.some((c) => c.enquiry_only) || !!item.hide_price;
     // Cakes get the cake enquiry form; anything else on "Price on request" is asked about on WhatsApp.
     const cakeEnquiry = /cake/i.test(item.name) || branch.some((c) => /cake/i.test(c.name));
-    const askOnWhatsApp = () => Linking.openURL(`https://wa.me/${supportWhatsApp()}?text=${encodeURIComponent(cakeEnquiry
-        ? `Hello U Angel Foods, I’d like a cake like “${item.name}”. Can we talk about the design?`
-        : `Hello U Angel Foods, I’d like to ask about “${item.name}”. What’s the price?`)}`).catch(() => {});
+    // The customer's choices (size, flavour, add-ons…) go with the message, one per line.
+    const askOnWhatsApp = (choices: string[] = []) => Linking.openURL(`https://wa.me/${supportWhatsApp()}?text=${encodeURIComponent([
+        cakeEnquiry
+            ? `Hello U Angel Foods, I’d like a cake like “${item.name}”. Can we talk about the design?`
+            : `Hello U Angel Foods, I’d like to ask about “${item.name}”${quantity > 1 ? ` (${quantity})` : ""}. What’s the price?`,
+        ...(choices.length ? ["", "My choices:", ...choices.map((c) => `• ${c}`)] : []),
+    ].join("\n"))}`).catch(() => {});
     const deliveryFee = item.delivery_fee != null ? Number(item.delivery_fee) : deliveryFeeForCategory(mainCategory?.name);
     const groups = answerableGroups(optionGroups ?? []);
     // The page opens before its choices (size, flavour…) and category arrive; adding waits for them
@@ -278,6 +282,20 @@ export default function ProductDetails() {
 
     const share = () => {
         Share.share({ message: `${item.name}${enquiry ? "" : ` – ${formatNaira(item.price)}`} on U Angel Foods. Every order helps feed someone in need.` }).catch(() => {});
+    };
+
+    // Price on request: the same choices as a normal product, sent with the enquiry instead of added to the cart.
+    const sendEnquiry = () => {
+        if (!ready) return;
+        if (missing.length) {
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+            return scrollToOptions();
+        }
+        if (!cakeEnquiry) return askOnWhatsApp(choiceSummary);
+        router.push({
+            pathname: "/cake-enquiry",
+            params: { productId: item.id, choices: JSON.stringify({ answers, addons: selected }) },
+        });
     };
 
     const handleAddToCart = () => {
@@ -417,7 +435,7 @@ export default function ProductDetails() {
                     )}
 
                     {/* "Make it yours" entry card → scrolls to the steps */}
-                    {hasChoices && !soldOut && !enquiry && (
+                    {hasChoices && !soldOut && (
                         <Animated.View entering={FadeInDown.delay(240).springify().damping(16)}>
                             <TouchableOpacity style={styles.makeCard} onPress={scrollToOptions} activeOpacity={0.85}>
                                 <View style={styles.makeIcon}><Ionicons name="sparkles" size={19} color="#fff" /></View>
@@ -433,7 +451,8 @@ export default function ProductDetails() {
                     )}
 
                     {/* Steps */}
-                    {hasChoices && !enquiry && (
+                    {/* Price on request too: the choices go with the enquiry. */}
+                    {hasChoices && (
                         <View style={styles.steps} onLayout={(e) => setOptionsY(e.nativeEvent.layout.y)}>
                             <ProductOptions groups={groups} answers={answers} onChange={setAnswers} startStep={1} />
 
@@ -521,18 +540,22 @@ export default function ProductDetails() {
                 <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 12) }]}>
                     <TouchableOpacity
                         style={styles.waBtn}
-                        onPress={askOnWhatsApp}
+                        onPress={() => askOnWhatsApp(choiceSummary)}
                         accessibilityLabel="Chat with us on WhatsApp"
                     >
                         <Ionicons name="logo-whatsapp" size={22} color="#fff" />
                     </TouchableOpacity>
                     <TouchableOpacity
-                        style={[styles.addBtn, { flex: 1 }]}
-                        onPress={() => cakeEnquiry ? router.push(`/cake-enquiry?productId=${item.id}` as Href) : askOnWhatsApp()}
+                        style={[styles.addBtn, { flex: 1 }, missing.length ? styles.addBtnNeedsChoice : null, !ready && { opacity: 0.7 }]}
+                        onPress={sendEnquiry}
+                        disabled={!ready}
                         activeOpacity={0.88}
+                        accessibilityLabel={missing.length ? `Choose ${missing[0]} to continue` : undefined}
                     >
-                        <Ionicons name={cakeEnquiry ? "paper-plane" : "logo-whatsapp"} size={18} color="#fff" />
-                        <Text style={styles.addBtnText} numberOfLines={1}>{cakeEnquiry ? "Send an enquiry" : "Ask for the price"}</Text>
+                        <Ionicons name={missing.length ? "arrow-down-circle-outline" : cakeEnquiry ? "paper-plane" : "logo-whatsapp"} size={18} color="#fff" />
+                        <Text style={styles.addBtnText} numberOfLines={1}>
+                            {missing.length ? missingLabel(missing[0]) : cakeEnquiry ? "Send an enquiry" : "Ask for the price"}
+                        </Text>
                     </TouchableOpacity>
                 </View>
             ) : (
