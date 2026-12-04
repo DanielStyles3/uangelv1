@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Redirect } from "expo-router";
@@ -101,6 +101,8 @@ function CheckoutScreen() {
     });
     const [saveAddress, setSaveAddress] = useState(true);
     const [isSubmitting, setIsSubmitting] = useState(false);
+    // Blocks a quick double tap on Pay (the button only greys out after the screen redraws).
+    const submitting = useRef(false);
     const [paymentMethod, setPaymentMethod] = useState<CheckoutPaymentMethod>('paystack');
     const { fee: standardFee, ready: feeReady } = useDeliveryFee(items.map((i) => i.id));
     // Same-day items + next-day items (groceries / Local Market): deliver together tomorrow (one fee)
@@ -139,6 +141,7 @@ function CheckoutScreen() {
     const set = (key: keyof typeof form) => (value: string) => setForm((prev) => ({ ...prev, [key]: value }));
 
     const submit = async () => {
+        if (submitting.current) return;
         const address = form.address.trim();
         const city = form.city.trim();
         const phone = normalizeNigerianPhone(form.phone);
@@ -150,6 +153,7 @@ function CheckoutScreen() {
 
         const landmark = form.landmark.trim();
 
+        submitting.current = true;
         setIsSubmitting(true);
         try {
             // Giving orders: who it's from, the dedication, the note for the recipient and the optional
@@ -198,6 +202,7 @@ function CheckoutScreen() {
         } catch (e: any) {
             notify('Could not place order', e.message);
         } finally {
+            submitting.current = false;
             setIsSubmitting(false);
         }
     };

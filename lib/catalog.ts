@@ -22,13 +22,29 @@ export const CATALOG_KEY = "shop:catalog:{}";
 
 const CATEGORY_COLUMNS = 'id, name, description, parent_id, emoji, color, image_url, sort_order, delivery_note, kind, enquiry_only, created_at';
 
+/**
+ * Every product's questions. The server sends at most 1,000 rows per request, so read in pages
+ * (otherwise, past 1,000 questions, some products would silently show none).
+ */
+const loadAllOptionGroups = async (): Promise<{ data: OptionGroup[] | null; error: { message: string } | null }> => {
+    const PAGE = 1000;
+    const all: OptionGroup[] = [];
+    for (let from = 0; ; from += PAGE) {
+        const { data, error } = await supabase.from("option_groups")
+            .select(OPTION_GROUP_COLUMNS)
+            .order("sort_order").order("id")
+            .range(from, from + PAGE - 1);
+        if (error) return { data: null, error };
+        all.push(...((data ?? []) as unknown as OptionGroup[]));
+        if ((data ?? []).length < PAGE) return { data: all, error: null };
+    }
+};
+
 export const loadCatalog = async (): Promise<Catalog> => {
     const [cats, products, opts] = await Promise.all([
         supabase.from("categories").select(`${CATEGORY_COLUMNS}, menu (count)`).order("sort_order"),
         getHomeProducts(),
-        supabase.from("option_groups")
-            .select(OPTION_GROUP_COLUMNS)
-            .order("sort_order"),
+        loadAllOptionGroups(),
     ]);
     if (cats.error) throw new Error(cats.error.message);
     const categories = ((cats.data ?? []) as unknown as (Category & { menu: { count: number }[] })[])
@@ -100,7 +116,13 @@ export const listenForShopChanges = () => {
                 const wait = Math.min(300_000, 5000 * 2 ** failures++) * (0.75 + Math.random() * 0.5);
                 retry = setTimeout(connect, wait);
             }
-            if (status === "SUBSCRIBED") { failures = 0; if (!firstLink) changed(); firstLink = false; }
+            // Reconnected (e.g. the app was reopened): catch up only if the shop copy is over
+            // 10 minutes old; re-downloading it on every reopen is what would load the server.
+            if (status === "SUBSCRIBED") {
+                failures = 0;
+                if (!firstLink && Date.now() - warmedAt > 10 * 60_000) changed();
+                firstLink = false;
+            }
         });
     };
     connect();

@@ -29,7 +29,12 @@ const useAuthStore = create<AuthState>((set) => ({
     // later calls, otherwise the root layout would unmount the whole navigator mid sign-in.
     fetchAuthenticatedUser: async () => {
         try {
-            const user = await getCurrentUser();
+            // A weak connection at launch shouldn't look like being signed out: try a few times.
+            let user: Awaited<ReturnType<typeof getCurrentUser>> = null;
+            for (let attempt = 0; ; attempt++) {
+                try { user = await getCurrentUser(); break; }
+                catch (e) { if (attempt >= 2) throw e; await new Promise((r) => setTimeout(r, 1500 * (attempt + 1))); }
+            }
 
             if(user) set({ isAuthenticated: true, user })
             else set( { isAuthenticated: false, user: null } );

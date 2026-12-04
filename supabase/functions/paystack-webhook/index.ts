@@ -29,7 +29,12 @@ Deno.serve(async (req) => {
         }
     } catch (e) {
         console.error("webhook error", e);
-        // Still 200 so Paystack doesn't retry forever on an unknown reference.
+        const msg = String((e as Error)?.message ?? e);
+        // Problems that will never fix themselves (wrong currency / amount): accept, don't retry.
+        if (/currency|amount|mismatch/i.test(msg)) return new Response("ok", { status: 200 });
+        // Anything else (database or Paystack briefly down): answer 500 so Paystack tries again
+        // later (it retries for up to 72 hours), instead of the paid order staying unpaid.
+        return new Response("retry", { status: 500 });
     }
     return new Response("ok", { status: 200 });
 });
