@@ -8,7 +8,7 @@ import { createJSONStorage, persist } from "zustand/middleware";
  * The "Bold & juicy" look shared by the shopping screens (Home, category, product, cart, checkout).
  * Headings use Outfit, everything else stays Quicksand.
  *
- * Light: cream background, white cards, ink text.
+ * Light: white background (every screen the same), white cards lifted by a soft shadow, ink text.
  * Dark: warm near-black taken from the logo's orange (not a cold grey), slightly lifted cards,
  * the same orange as the accent.
  *
@@ -47,7 +47,7 @@ export type Palette = {
 
 export const LIGHT: Palette = {
     dark: false,
-    bg: "#FFF8F3",
+    bg: "#FFFFFF",   // white, the same on every screen
     card: "#FFFFFF",
     field: "#F7F1EC",
     text: "#181C2E",
