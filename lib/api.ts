@@ -250,11 +250,26 @@ export const updateProfile = async (userId: string, changes: ProfileUpdate): Pro
 // ---------------------------------------------------------------------------
 
 const MENU_PAGE_SIZE = 250;
+/** The server's largest page; whole-shop reads use it and fetch every page at the same time. */
+const FULL_PAGE_SIZE = 1000;
 
 // The Christmas giving pack is listed only on the Christmas page.
-const menuQuery = () => supabase.from('menu').select(MENU_COLUMNS).eq('is_campaign', false);
+const menuQuery = (count?: 'exact') => supabase.from('menu').select(MENU_COLUMNS, count ? { count } : undefined).eq('is_campaign', false);
 
-const readMenuPages = async (makeQuery: () => ReturnType<typeof menuQuery>, limit?: number): Promise<MenuRow[]> => {
+const readMenuPages = async (makeQuery: (count?: 'exact') => ReturnType<typeof menuQuery>, limit?: number): Promise<MenuRow[]> => {
+    if (!limit) {
+        // Whole shop (thousands of products): the first page also tells us the total, then all the
+        // other pages are fetched in parallel — one round trip's wait instead of one per page.
+        const first = await makeQuery('exact').range(0, FULL_PAGE_SIZE - 1);
+        const firstRows = unwrap(first) as unknown as MenuRow[];
+        const total = first.count ?? firstRows.length;
+        if (firstRows.length < FULL_PAGE_SIZE || total <= FULL_PAGE_SIZE) return firstRows;
+        const starts: number[] = [];
+        for (let from = FULL_PAGE_SIZE; from < total; from += FULL_PAGE_SIZE) starts.push(from);
+        const rest = await Promise.all(starts.map(async (from) =>
+            unwrap(await makeQuery().range(from, from + FULL_PAGE_SIZE - 1)) as unknown as MenuRow[]));
+        return [...firstRows, ...rest.flat()];
+    }
     const rows: MenuRow[] = [];
     while (!limit || rows.length < limit) {
         const size = limit ? Math.min(MENU_PAGE_SIZE, limit - rows.length) : MENU_PAGE_SIZE;
@@ -269,8 +284,8 @@ const readMenuPages = async (makeQuery: () => ReturnType<typeof menuQuery>, limi
 /** Search a category and all its descendants, or the entire shop. */
 export const getMenu = async ({ category, query, limit }: GetMenuParams): Promise<MenuItem[]> => {
     const ids = category ? [...descendantIds(await getCategoryTree(), category)] : undefined;
-    const rows = await readMenuPages(() => {
-        let request = menuQuery().order('name').order('id');
+    const rows = await readMenuPages((count) => {
+        let request = menuQuery(count).order('name').order('id');
         if (ids) request = request.in('category_id', ids);
         if (query) request = request.ilike('name', `%${query.replace(/[%_]/g, '\\$&')}%`);
         return request;
@@ -320,7 +335,7 @@ export type HomeProduct = MenuItem & { main_category_id: string | null };
  */
 export const getHomeProducts = async (): Promise<HomeProduct[]> => {
     const [rows, tree] = await Promise.all([
-        readMenuPages(() => menuQuery()
+        readMenuPages((count) => menuQuery(count)
             .order('rating', { ascending: false, nullsFirst: false })
             .order('name')
             .order('id')),

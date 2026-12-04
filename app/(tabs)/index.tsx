@@ -13,7 +13,7 @@ import PromoCarousel, {PromoSlide} from "@/components/PromoCarousel";
 import ProductImage from "@/components/ProductImage";
 import QuickAdd from "@/components/QuickAdd";
 import ScalePress from "@/components/ScalePress";
-import {getCampaignProgress, getCategories, getChristmasBanner,getHomeProducts, getOrders, getPromotions, HomeProduct} from "@/lib/api";
+import {getCampaignProgress, getCategories, getChristmasBanner, getHomeProducts, getOrders, getPromotions, HomeProduct} from "@/lib/api";
 import {riseIn} from "@/lib/motion";
 import Skeleton, {ProductCardSkeleton} from "@/components/Skeleton";
 import {F, Palette, shadowFor, ThemeScope, useTheme, useThemedStyles} from "@/lib/theme";
@@ -38,6 +38,13 @@ const greeting = () => {
   return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
 };
 
+// Home's products come from the shop copy the app already keeps (one download, shared with the
+// category pages), instead of downloading the whole list a second time.
+const loadHomeProducts = async (): Promise<HomeProduct[]> => {
+  await warmCatalog();
+  return snapProducts() ?? getHomeProducts();
+};
+
 const openCategory = (c?: Category) => c && router.push({ pathname: '/category/[id]', params: { id: c.id } });
 const openProduct = (id: string) => router.push({ pathname: '/menu/[id]', params: { id } });
 
@@ -59,7 +66,7 @@ function Home() {
   const cartCount = useCartStore((s) => s.items.length);
   // Everything shows instantly from what's saved on the phone / the shop snapshot, then refreshes quietly.
   const { data: categories, loading, error, refetch } = useFetch({ fn: getCategories, key: 'shop:categories', initial: snapMainCategories });
-  const { data: products, refetch: refetchProducts } = useFetch({ fn: getHomeProducts, key: 'shop:home-products', initial: snapProducts });
+  const { data: products, refetch: refetchProducts } = useFetch({ fn: loadHomeProducts, key: 'shop:home-products', initial: snapProducts });
   const { data: orders, refetch: refetchOrders } = useFetch({ fn: getOrders, skip: !user, key: 'me:orders' });
   const { data: promos, refetch: refetchPromos } = useFetch({ fn: getPromotions, key: 'shop:promotions' });
   const { data: preorders, refetch: refetchPreorders } = useFetch({ fn: getCampaignProgress, skip: !campaignLive(), key: 'shop:preorders' });
@@ -81,8 +88,6 @@ function Home() {
     return () => sub.remove();
   }, [quietRefresh]);
 
-  // Pull this screen's photos onto the phone so they're ready before you scroll to them.
-  useEffect(() => { if (products) prefetchThumbs(products.map((p) => p.image_url)); }, [products]);
   const [refreshing, setRefreshing] = useState(false);
 
   const firstName = user?.name?.trim().split(/\s+/)[0];
@@ -100,6 +105,10 @@ function Home() {
       }))
       .filter((r) => r.items.length > 0),
     [productCategories, products]);
+  // Pull the photos of what Home actually shows onto the phone (not the whole shop).
+  useEffect(() => {
+    prefetchThumbs([...topRated, ...rows.flatMap((r) => r.items)].map((p) => p.image_url));
+  }, [topRated, rows]);
 
   // Distinct products from the customer's recent paid orders, newest first.
   const orderAgain = useMemo(() => {

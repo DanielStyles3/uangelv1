@@ -46,7 +46,7 @@ export const loadCatalog = async (): Promise<Catalog> => {
 };
 
 /**
- * Load (or refresh) the snapshot and pull every small photo onto the phone. Screens call this when
+ * Load (or refresh) the snapshot and pull the first photos onto the phone. Screens call this when
  * they open; it only really fetches if the copy is over 30s old (or `force`, for live changes).
  */
 let warmedAt = 0;
@@ -55,7 +55,9 @@ export const warmCatalog = (force = false): Promise<void> => {
     warmedAt = Date.now();
     return warm(CATALOG_KEY, loadCatalog).then(() => {
         const c = catalog();
-        if (c) prefetchThumbs([...c.categories.map((x) => x.image_url), ...c.products.map((p) => p.image_url)]);
+        // Only what the customer sees first: category pictures + the best-rated products (Home's rows).
+        // Not every product: thousands of photos would clog the connection and slow the visible ones.
+        if (c) prefetchThumbs([...c.categories.map((x) => x.image_url), ...c.products.slice(0, 60).map((p) => p.image_url)]);
     });
 };
 
