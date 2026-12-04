@@ -47,7 +47,7 @@ export default function PersonalDetails() {
     };
 
     return (
-        <SafeAreaView className="flex-1 bg-white">
+        <SafeAreaView className="flex-1 bg-white dark:bg-[#14100E]">
             <KeyboardAvoidingView className="flex-1" behavior="padding">
                 <ScrollView contentContainerClassName="px-5 pt-5 pb-16 gap-6" keyboardShouldPersistTaps="handled">
                     <CustomHeader title="Personal details" showSearch={false} />
@@ -62,11 +62,11 @@ export default function PersonalDetails() {
                                 onChangeText={set('phone')}
                                 keyboardType="phone-pad"
                             />
-                            <Text className="body-regular text-gray-200 pl-2 mt-1">We call this number about your orders.</Text>
+                            <Text className="body-regular text-gray-200 dark:text-[#BCA99C] pl-2 mt-1">We call this number about your orders.</Text>
                         </View>
                         <View>
                             <CustomInput label="Email" value={user.email} editable={false} />
-                            <Text className="body-regular text-gray-200 pl-2 mt-1">Your sign-in email can’t be changed here.</Text>
+                            <Text className="body-regular text-gray-200 dark:text-[#BCA99C] pl-2 mt-1">Your sign-in email can’t be changed here.</Text>
                         </View>
                     </View>
 

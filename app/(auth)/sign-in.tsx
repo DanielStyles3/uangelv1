@@ -4,7 +4,7 @@ import { useState } from "react";
 import * as Sentry from "@sentry/react-native";
 
 import AuthInput from "@/components/AuthInput";
-import AuthScreen, { AuthButton, AuthGhostButton, authStyles } from "@/components/AuthScreen";
+import AuthScreen, { AuthButton, AuthGhostButton, useAuthStyles } from "@/components/AuthScreen";
 import { signIn } from "@/lib/api";
 import useAuthStore from "@/store/auth.store";
 
@@ -13,6 +13,7 @@ const SignIn = () => {
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [form, setForm] = useState({ email: "", password: "" });
     const { fetchAuthenticatedUser } = useAuthStore();
+    const authStyles = useAuthStyles();
 
     const submit = async () => {
         const { email, password } = form;

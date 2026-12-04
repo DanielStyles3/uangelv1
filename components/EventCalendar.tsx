@@ -2,6 +2,7 @@ import { useState } from "react";
 import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
+import { Palette, useTheme, useThemedStyles } from "@/lib/theme";
 
 const ORANGE = "#FD652A";
 const INK = "#181C2E";
@@ -46,6 +47,9 @@ export default function EventCalendar({ start, end, range = false, multi = false
     onDatesChange?: (dates: Date[]) => void;
     emptyText?: string;
 }) {
+    const styles = useThemedStyles(makeStyles);
+    const p = useTheme();
+    const ink = p.dark ? p.text : INK;
     const today = startOfDay(new Date());
     const [view, setView] = useState(() => { const b = start ?? today; return new Date(b.getFullYear(), b.getMonth(), 1); });
     const first = (view.getDay() + 6) % 7; // Monday first
@@ -85,11 +89,11 @@ export default function EventCalendar({ start, end, range = false, multi = false
             <View style={styles.calHead}>
                 <TouchableOpacity style={[styles.calNav, !canPrev && { opacity: 0.3 }]} disabled={!canPrev}
                     onPress={() => setView(new Date(view.getFullYear(), view.getMonth() - 1, 1))} accessibilityLabel="Previous month">
-                    <Ionicons name="chevron-back" size={16} color={INK} />
+                    <Ionicons name="chevron-back" size={16} color={ink} />
                 </TouchableOpacity>
                 <Text style={styles.calTitle}>{MONTHS[view.getMonth()]} {view.getFullYear()}</Text>
                 <TouchableOpacity style={styles.calNav} onPress={() => setView(new Date(view.getFullYear(), view.getMonth() + 1, 1))} accessibilityLabel="Next month">
-                    <Ionicons name="chevron-forward" size={16} color={INK} />
+                    <Ionicons name="chevron-forward" size={16} color={ink} />
                 </TouchableOpacity>
             </View>
             <View style={styles.calRow}>
@@ -115,34 +119,40 @@ export default function EventCalendar({ start, end, range = false, multi = false
                                     <View style={[styles.band, isStart && { left: "50%" }, isEnd && { right: "50%" }]} />
                                 )}
                                 <View style={[styles.calDot, sel && styles.calSel, isToday && !sel && styles.calToday]}>
-                                    <Text style={[styles.calDay, past && { color: "#CFCFD6" }, sel && { color: "#fff" }, inside && { color: "#C2410C" }]}>{d}</Text>
+                                    <Text style={[styles.calDay, past && { color: p.dark ? p.faint : "#CFCFD6", opacity: p.dark ? 0.5 : 1 }, sel && { color: "#fff" }, inside && { color: p.dark ? p.orangeText : "#C2410C" }]}>{d}</Text>
                                 </View>
                             </TouchableOpacity>
                         );
                     })}
                 </View>
             ))}
-            <View style={[styles.calNote, (multi ? dates.length > 0 : !!start) && { backgroundColor: "#FFF1EA" }]}>
-                <Ionicons name="calendar" size={15} color={(multi ? dates.length > 0 : !!start) ? ORANGE : GREY} />
-                <Text style={[styles.calNoteText, (multi ? dates.length > 0 : !!start) && { color: INK }]}>{note}</Text>
+            <View style={[styles.calNote, (multi ? dates.length > 0 : !!start) && { backgroundColor: p.dark ? p.orangeSoft : "#FFF1EA" }]}>
+                <Ionicons name="calendar" size={15} color={(multi ? dates.length > 0 : !!start) ? ORANGE : p.dark ? p.muted : GREY} />
+                <Text style={[styles.calNoteText, (multi ? dates.length > 0 : !!start) && { color: ink }]}>{note}</Text>
             </View>
         </View>
     );
 }
 
-const styles = StyleSheet.create({
-    cal: { borderWidth: 1.5, borderColor: LINE, borderRadius: 20, padding: 12, backgroundColor: "#fff" },
+const makeStyles = (p: Palette) => {
+    // Light keeps the original colours; dark swaps in the palette.
+    const d = <T,>(dark: T, light: T) => (p.dark ? dark : light);
+    const ink = d(p.text, INK);
+    const field = d(p.field, BG);
+    return StyleSheet.create({
+    cal: { borderWidth: 1.5, borderColor: d(p.line, LINE), borderRadius: 20, padding: 12, backgroundColor: d(p.card, "#fff") },
     calHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingBottom: 8 },
-    calNav: { width: 32, height: 32, borderRadius: 16, backgroundColor: BG, alignItems: "center", justifyContent: "center" },
-    calTitle: { fontFamily: "Quicksand-Bold", fontSize: 15, color: INK },
+    calNav: { width: 32, height: 32, borderRadius: 16, backgroundColor: field, alignItems: "center", justifyContent: "center" },
+    calTitle: { fontFamily: "Quicksand-Bold", fontSize: 15, color: ink },
     calRow: { flexDirection: "row" },
-    calDow: { flex: 1, textAlign: "center", fontFamily: "Quicksand-Bold", fontSize: 11, color: "#A0A0AB", paddingBottom: 4 },
+    calDow: { flex: 1, textAlign: "center", fontFamily: "Quicksand-Bold", fontSize: 11, color: d(p.faint, "#A0A0AB"), paddingBottom: 4 },
     calCell: { flex: 1, aspectRatio: 1, alignItems: "center", justifyContent: "center" },
-    band: { position: "absolute", left: 0, right: 0, top: "12%", bottom: "12%", backgroundColor: "#FFE8DD" },
+    band: { position: "absolute", left: 0, right: 0, top: "12%", bottom: "12%", backgroundColor: d(p.orangeSoft, "#FFE8DD") },
     calDot: { width: "86%", aspectRatio: 1, borderRadius: 999, alignItems: "center", justifyContent: "center" },
     calSel: { backgroundColor: ORANGE },
     calToday: { borderWidth: 1.5, borderColor: ORANGE },
-    calDay: { fontFamily: "Quicksand-SemiBold", fontSize: 14, color: INK },
-    calNote: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, marginTop: 8, borderRadius: 12, paddingVertical: 9, paddingHorizontal: 10, backgroundColor: BG },
-    calNoteText: { flexShrink: 1, fontFamily: "Quicksand-Bold", fontSize: 13, color: GREY, textAlign: "center" },
-});
+    calDay: { fontFamily: "Quicksand-SemiBold", fontSize: 14, color: ink },
+    calNote: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, marginTop: 8, borderRadius: 12, paddingVertical: 9, paddingHorizontal: 10, backgroundColor: field },
+    calNoteText: { flexShrink: 1, fontFamily: "Quicksand-Bold", fontSize: 13, color: d(p.muted, GREY), textAlign: "center" },
+    });
+};

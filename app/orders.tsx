@@ -29,6 +29,7 @@ import { openPayment } from "@/lib/payments";
 import { notify } from "@/lib/notice";
 import { useCartStore } from "@/store/cart.store";
 import type { Order, OrderStatus, SavedCart } from "@/type";
+import { Palette, shadowFor, useTheme, useThemedStyles } from "@/lib/theme";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -62,6 +63,20 @@ const STATUS_META: Record<OrderStatus, { label: string; color: string; bg: strin
     delivered: { label: "Delivered", color: C.success, bg: "#E7F5EE", sentence: "Delivered â€” enjoy your meal!" },
     cancelled: { label: "Cancelled", color: C.error, bg: "#FDECEC", sentence: "This order was cancelled" },
 };
+
+// Dark mode: lighter status colours on a tinted pill, so they read on the dark card.
+const STATUS_DARK: Record<OrderStatus, { color: string; bg: string }> = {
+    awaiting_payment: { color: "#FF925F", bg: "rgba(255,146,95,0.16)" },
+    pending: { color: "#F5C04A", bg: "rgba(245,192,74,0.16)" },
+    confirmed: { color: "#7FA8FF", bg: "rgba(127,168,255,0.16)" },
+    preparing: { color: "#FF925F", bg: "rgba(255,146,95,0.16)" },
+    on_the_way: { color: "#A99CFF", bg: "rgba(169,156,255,0.16)" },
+    delivered: { color: "#5BD69A", bg: "rgba(91,214,154,0.16)" },
+    cancelled: { color: "#FF8A80", bg: "rgba(255,138,128,0.16)" },
+};
+
+/** Status colours for the current palette (light keeps the original ones). */
+const statusColors = (status: OrderStatus, p: Palette) => (p.dark ? STATUS_DARK[status] : STATUS_META[status]);
 
 const STEPS: { status: OrderStatus; label: string }[] = [
     { status: "confirmed", label: "Confirmed" },
@@ -97,6 +112,7 @@ const SegmentedTabs = ({
     activeCount: number;
     pastCount: number;
 }) => {
+    const styles = useThemedStyles(makeStyles);
     const [width, setWidth] = useState(0);
     const pillWidth = width > 0 ? (width - 8) / 2 : 0;
     const translateX = useSharedValue(0);
@@ -142,6 +158,7 @@ const SegmentedTabs = ({
 // ---------------------------------------------------------------------------
 
 const ThumbStack = ({ order }: { order: Order }) => {
+    const styles = useThemedStyles(makeStyles);
     const items = order.order_items ?? [];
     const shown = items.slice(0, 3);
     const extra = items.length - shown.length;
@@ -163,7 +180,8 @@ const ThumbStack = ({ order }: { order: Order }) => {
 };
 
 const StatusPill = ({ status }: { status: OrderStatus }) => {
-    const meta = STATUS_META[status];
+    const styles = useThemedStyles(makeStyles);
+    const meta = { ...STATUS_META[status], ...statusColors(status, useTheme()) };
     return (
         <View style={[styles.statusPill, { backgroundColor: meta.bg }]}>
             <View style={[styles.statusDot, { backgroundColor: meta.color }]} />
@@ -175,8 +193,10 @@ const StatusPill = ({ status }: { status: OrderStatus }) => {
 };
 
 const MiniProgress = ({ status }: { status: OrderStatus }) => {
+    const styles = useThemedStyles(makeStyles);
+    const p = useTheme();
     const current = STEPS.findIndex((s) => s.status === status); // -1 for 'pending'
-    const meta = STATUS_META[status];
+    const meta = { ...STATUS_META[status], ...statusColors(status, p) };
 
     return (
         <View style={styles.progressBox}>
@@ -186,7 +206,7 @@ const MiniProgress = ({ status }: { status: OrderStatus }) => {
                         key={step.status}
                         style={[
                             styles.progressSeg,
-                            i <= current && { backgroundColor: i === current ? C.orange : "#FFC98A" },
+                            i <= current && { backgroundColor: i === current ? C.orange : p.dark ? "rgba(255,107,44,0.45)" : "#FFC98A" },
                         ]}
                     />
                 ))}
@@ -216,9 +236,12 @@ const MiniProgress = ({ status }: { status: OrderStatus }) => {
     );
 };
 
-const PaymentNotice = ({ orderId, deliveryOnly }: { orderId: string; deliveryOnly?: boolean }) => (
+const PaymentNotice = ({ orderId, deliveryOnly }: { orderId: string; deliveryOnly?: boolean }) => {
+    const styles = useThemedStyles(makeStyles);
+    const p = useTheme();
+    return (
     <View style={styles.payNotice}>
-        <Ionicons name="card-outline" size={18} color={C.orange} />
+        <Ionicons name="card-outline" size={18} color={p.dark ? p.orangeText : C.orange} />
         <View style={styles.payNoticeTextWrap}>
             <Text style={styles.payNoticeTitle}>Payment pending</Text>
             <Text style={styles.payNoticeSub} numberOfLines={1}>
@@ -229,9 +252,12 @@ const PaymentNotice = ({ orderId, deliveryOnly }: { orderId: string; deliveryOnl
             <Text style={styles.payBtnText}>Pay now</Text>
         </TouchableOpacity>
     </View>
-);
+    );
+};
 
 const OrderCard = ({ order, index }: { order: Order; index: number }) => {
+    const styles = useThemedStyles(makeStyles);
+    const p = useTheme();
     const active = isActive(order);
 
     return (
@@ -273,14 +299,14 @@ const OrderCard = ({ order, index }: { order: Order; index: number }) => {
                         {order.payment_method === "pay_on_delivery" && Number(order.balance_due) > 0 && (
                             <Text style={styles.podNote} numberOfLines={1}>
                                 {order.balance_collected_at
-                                    ? <>Paid on delivery <Ionicons name="checkmark-circle" size={13} color="#2F9B65" /></>
+                                    ? <>Paid on delivery <Ionicons name="checkmark-circle" size={13} color={p.dark ? p.green : "#2F9B65"} /></>
                                     : `Pay ${formatNaira(order.balance_due)} to the rider`}
                             </Text>
                         )}
                     </View>
                     <View style={styles.viewDetails}>
                         <Text style={styles.viewDetailsText}>View details</Text>
-                        <Ionicons name="chevron-forward" size={16} color={C.orange} />
+                        <Ionicons name="chevron-forward" size={16} color={p.dark ? p.orangeText : C.orange} />
                     </View>
                 </View>
             </TouchableOpacity>
@@ -296,6 +322,8 @@ const savedTotal = (c: SavedCart) =>
     c.items.reduce((t, i) => t + i.quantity * (i.price + (i.customizations ?? []).reduce((s, x) => s + x.price, 0)), 0);
 
 const SavedCartCard = ({ cart, index }: { cart: SavedCart; index: number }) => {
+    const styles = useThemedStyles(makeStyles);
+    const p = useTheme();
     const { items: current, restoreSavedCart, deleteSavedCart } = useCartStore();
     const count = cart.items.reduce((n, i) => n + i.quantity, 0);
     const shown = cart.items.slice(0, 3);
@@ -338,9 +366,9 @@ const SavedCartCard = ({ cart, index }: { cart: SavedCart; index: number }) => {
                     <Text style={styles.orderNo} numberOfLines={1}>Saved cart</Text>
                     <Text style={styles.orderDate} numberOfLines={1}>Saved {formatDateTime(cart.savedAt)}</Text>
                 </View>
-                <View style={[styles.statusPill, { backgroundColor: "#FFF1EA" }]}>
-                    <Ionicons name="bookmark" size={11} color={C.orange} />
-                    <Text style={[styles.statusText, { color: C.orange }]}>Not ordered</Text>
+                <View style={[styles.statusPill, { backgroundColor: p.dark ? p.orangeSoft : "#FFF1EA" }]}>
+                    <Ionicons name="bookmark" size={11} color={p.dark ? p.orangeText : C.orange} />
+                    <Text style={[styles.statusText, { color: p.dark ? p.orangeText : C.orange }]}>Not ordered</Text>
                 </View>
             </View>
 
@@ -355,7 +383,7 @@ const SavedCartCard = ({ cart, index }: { cart: SavedCart; index: number }) => {
                 </View>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                     <TouchableOpacity onPress={remove} style={styles.savedRemove} hitSlop={6} accessibilityLabel="Remove saved cart">
-                        <Ionicons name="trash-outline" size={17} color={C.error} />
+                        <Ionicons name="trash-outline" size={17} color={p.dark ? p.danger : C.error} />
                     </TouchableOpacity>
                     <TouchableOpacity onPress={carryOn} style={styles.payBtn} activeOpacity={0.85} accessibilityRole="button">
                         <Text style={styles.payBtnText}>Continue</Text>
@@ -371,6 +399,7 @@ const SavedCartCard = ({ cart, index }: { cart: SavedCart; index: number }) => {
 // ---------------------------------------------------------------------------
 
 const SkeletonCard = () => {
+    const styles = useThemedStyles(makeStyles);
     const opacity = useSharedValue(1);
     useEffect(() => {
         opacity.value = withRepeat(
@@ -403,10 +432,13 @@ const SkeletonCard = () => {
     );
 };
 
-const EmptyState = ({ tab }: { tab: Tab }) => (
+const EmptyState = ({ tab }: { tab: Tab }) => {
+    const styles = useThemedStyles(makeStyles);
+    const p = useTheme();
+    return (
     <Animated.View entering={FadeInDown.duration(320)} style={styles.empty}>
         <View style={styles.emptyCircle}>
-            <Ionicons name={tab === "active" ? "bag-handle-outline" : "receipt-outline"} size={48} color={C.orange} />
+            <Ionicons name={tab === "active" ? "bag-handle-outline" : "receipt-outline"} size={48} color={p.dark ? p.orangeText : C.orange} />
         </View>
         <Text style={styles.emptyTitle}>{tab === "active" ? "No active orders" : "No past orders yet"}</Text>
         <Text style={styles.emptyText}>
@@ -419,13 +451,15 @@ const EmptyState = ({ tab }: { tab: Tab }) => (
             <Text style={styles.emptyBtnText}>Start shopping</Text>
         </TouchableOpacity>
     </Animated.View>
-);
+    );
+};
 
 // ---------------------------------------------------------------------------
 // Screen
 // ---------------------------------------------------------------------------
 
 export default function Orders() {
+    const styles = useThemedStyles(makeStyles);
     const { data: orders, loading, refetch } = useFetch({ fn: getOrders, key: "me:orders" });
     const [tab, setTab] = useState<Tab | null>(null);
 
@@ -501,7 +535,7 @@ export default function Orders() {
 // Styles
 // ---------------------------------------------------------------------------
 
-const shadow = {
+const lightShadow = {
     shadowColor: C.navy,
     shadowOpacity: 0.06,
     shadowRadius: 12,
@@ -511,14 +545,21 @@ const shadow = {
 
 const THUMB = 40;
 
-const styles = StyleSheet.create({
-    screen: { flex: 1, backgroundColor: C.bg },
+const makeStyles = (p: Palette) => {
+    // Light keeps the original colours; dark swaps in the palette.
+    const d = <T,>(dark: T, light: T) => (p.dark ? dark : light);
+    const shadow = p.dark ? shadowFor(p) : lightShadow;
+    const navy = d(p.text, C.navy);
+    const grey = d(p.muted, C.grey);
+    const orange = d(p.orangeText, C.orange);
+    return StyleSheet.create({
+    screen: { flex: 1, backgroundColor: d(p.bg, C.bg) },
     headerWrap: { paddingHorizontal: 20, paddingTop: 12, gap: 14, paddingBottom: 6 },
 
     // Tabs
     tabs: {
         flexDirection: "row",
-        backgroundColor: "#EDEDF1",
+        backgroundColor: d(p.field, "#EDEDF1"),
         borderRadius: 16,
         padding: 4,
         position: "relative",
@@ -529,7 +570,7 @@ const styles = StyleSheet.create({
         bottom: 4,
         left: 4,
         borderRadius: 12,
-        backgroundColor: C.white,
+        backgroundColor: d(p.card, C.white),
         ...shadow,
     },
     tabButton: {
@@ -540,31 +581,31 @@ const styles = StyleSheet.create({
         gap: 8,
         paddingVertical: 10,
     },
-    tabText: { fontFamily: "Quicksand-SemiBold", fontSize: 15, color: C.grey },
-    tabTextSelected: { fontFamily: "Quicksand-Bold", color: C.navy },
+    tabText: { fontFamily: "Quicksand-SemiBold", fontSize: 15, color: grey },
+    tabTextSelected: { fontFamily: "Quicksand-Bold", color: navy },
     tabCount: {
         minWidth: 22,
         height: 20,
         paddingHorizontal: 6,
         borderRadius: 10,
-        backgroundColor: "#DCDCE2",
+        backgroundColor: d(p.line, "#DCDCE2"),
         alignItems: "center",
         justifyContent: "center",
     },
     tabCountSelected: { backgroundColor: C.orange },
-    tabCountText: { fontFamily: "Quicksand-Bold", fontSize: 11, color: C.grey },
+    tabCountText: { fontFamily: "Quicksand-Bold", fontSize: 11, color: grey },
     tabCountTextSelected: { color: C.white },
 
     // List
     listContent: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 40, gap: 14 },
     listEmpty: { flexGrow: 1 },
-    sectionLabel: { fontFamily: "Quicksand-Bold", fontSize: 11.5, letterSpacing: 1.4, color: C.grey },
-    savedCard: { borderWidth: 1.5, borderColor: "#FFD9C8", borderStyle: "dashed" },
-    savedRemove: { width: 36, height: 36, borderRadius: 18, backgroundColor: "#FDECEC", alignItems: "center", justifyContent: "center" },
+    sectionLabel: { fontFamily: "Quicksand-Bold", fontSize: 11.5, letterSpacing: 1.4, color: grey },
+    savedCard: { borderWidth: 1.5, borderColor: d("rgba(255,107,44,0.4)", "#FFD9C8"), borderStyle: "dashed" },
+    savedRemove: { width: 36, height: 36, borderRadius: 18, backgroundColor: d(p.dangerSoft, "#FDECEC"), alignItems: "center", justifyContent: "center" },
 
     // Card
     card: {
-        backgroundColor: C.white,
+        backgroundColor: d(p.card, C.white),
         borderRadius: 22,
         padding: 16,
         gap: 12,
@@ -572,8 +613,8 @@ const styles = StyleSheet.create({
     },
     cardTop: { flexDirection: "row", alignItems: "center", gap: 10 },
     cardTopText: { flex: 1, minWidth: 0 },
-    orderNo: { fontFamily: "Quicksand-Bold", fontSize: 15, color: C.navy },
-    orderDate: { fontFamily: "Quicksand-Medium", fontSize: 12, color: C.grey, marginTop: 2 },
+    orderNo: { fontFamily: "Quicksand-Bold", fontSize: 15, color: navy },
+    orderDate: { fontFamily: "Quicksand-Medium", fontSize: 12, color: grey, marginTop: 2 },
 
     thumbStack: { flexDirection: "row", alignItems: "center" },
     thumb: {
@@ -581,13 +622,13 @@ const styles = StyleSheet.create({
         height: THUMB,
         borderRadius: THUMB / 2,
         borderWidth: 2,
-        borderColor: C.white,
-        backgroundColor: "#F1F1F4",
+        borderColor: d(p.card, C.white),
+        backgroundColor: d(p.skeleton, "#F1F1F4"),
         overflow: "hidden",
     },
     thumbOverlap: { marginLeft: -14 },
-    thumbMore: { backgroundColor: "#FFF3E2", alignItems: "center", justifyContent: "center", zIndex: 0 },
-    thumbMoreText: { fontFamily: "Quicksand-Bold", fontSize: 11, color: C.orange },
+    thumbMore: { backgroundColor: d(p.field, "#FFF3E2"), alignItems: "center", justifyContent: "center", zIndex: 0 },
+    thumbMoreText: { fontFamily: "Quicksand-Bold", fontSize: 11, color: orange },
 
     statusPill: {
         flexDirection: "row",
@@ -601,45 +642,45 @@ const styles = StyleSheet.create({
     statusDot: { width: 6, height: 6, borderRadius: 3 },
     statusText: { fontFamily: "Quicksand-Bold", fontSize: 11 },
 
-    summary: { fontFamily: "Quicksand-Medium", fontSize: 14, color: "#4A4E5E" },
+    summary: { fontFamily: "Quicksand-Medium", fontSize: 14, color: d(p.muted, "#4A4E5E") },
 
     // Progress
-    progressBox: { backgroundColor: C.bg, borderRadius: 14, padding: 12, gap: 8 },
+    progressBox: { backgroundColor: d(p.field, C.bg), borderRadius: 14, padding: 12, gap: 8 },
     progressBars: { flexDirection: "row", gap: 4 },
-    progressSeg: { flex: 1, height: 5, borderRadius: 3, backgroundColor: "#E2E2E8" },
+    progressSeg: { flex: 1, height: 5, borderRadius: 3, backgroundColor: d(p.line, "#E2E2E8") },
     progressLabels: { flexDirection: "row", gap: 4 },
-    progressLabel: { flex: 1, fontFamily: "Quicksand-Medium", fontSize: 10, color: C.grey },
-    progressLabelCurrent: { fontFamily: "Quicksand-Bold", color: C.orange },
+    progressLabel: { flex: 1, fontFamily: "Quicksand-Medium", fontSize: 10, color: grey },
+    progressLabelCurrent: { fontFamily: "Quicksand-Bold", color: orange },
     progressSentenceRow: { flexDirection: "row", alignItems: "center", gap: 6 },
-    progressSentence: { flex: 1, fontFamily: "Quicksand-SemiBold", fontSize: 13, color: C.navy },
+    progressSentence: { flex: 1, fontFamily: "Quicksand-SemiBold", fontSize: 13, color: navy },
 
     // Payment notice
     payNotice: {
         flexDirection: "row",
         alignItems: "center",
         gap: 10,
-        backgroundColor: "#FFF3E2",
+        backgroundColor: d(p.orangeSoft, "#FFF3E2"),
         borderRadius: 14,
         paddingVertical: 10,
         paddingHorizontal: 12,
     },
     payNoticeTextWrap: { flex: 1, minWidth: 0 },
-    payNoticeTitle: { fontFamily: "Quicksand-Bold", fontSize: 13, color: C.orange },
-    payNoticeSub: { fontFamily: "Quicksand-Medium", fontSize: 11, color: "#9A6A2E", marginTop: 1 },
-    payBtn: { backgroundColor: C.orange, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8 },
+    payNoticeTitle: { fontFamily: "Quicksand-Bold", fontSize: 13, color: orange },
+    payNoticeSub: { fontFamily: "Quicksand-Medium", fontSize: 11, color: d(p.muted, "#9A6A2E"), marginTop: 1 },
+    payBtn: { backgroundColor: d(p.orange, C.orange), borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8 },
     payBtnText: { fontFamily: "Quicksand-Bold", fontSize: 12, color: C.white },
 
-    divider: { height: StyleSheet.hairlineWidth, backgroundColor: C.line },
+    divider: { height: StyleSheet.hairlineWidth, backgroundColor: d(p.line, C.line) },
 
     cardBottom: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-    totalLabel: { fontFamily: "Quicksand-Medium", fontSize: 11, color: C.grey },
-    total: { fontFamily: "Quicksand-Bold", fontSize: 17, color: C.navy },
-    podNote: { fontFamily: "Quicksand-Bold", fontSize: 11.5, color: "#B45309", marginTop: 2 },
+    totalLabel: { fontFamily: "Quicksand-Medium", fontSize: 11, color: grey },
+    total: { fontFamily: "Quicksand-Bold", fontSize: 17, color: navy },
+    podNote: { fontFamily: "Quicksand-Bold", fontSize: 11.5, color: d("#F5B04A", "#B45309"), marginTop: 2 },
     viewDetails: { flexDirection: "row", alignItems: "center", gap: 2 },
-    viewDetailsText: { fontFamily: "Quicksand-SemiBold", fontSize: 13, color: C.orange },
+    viewDetailsText: { fontFamily: "Quicksand-SemiBold", fontSize: 13, color: orange },
 
     // Skeleton
-    skel: { backgroundColor: "#ECECF0" },
+    skel: { backgroundColor: d(p.skeleton, "#ECECF0") },
 
     // Empty
     empty: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 12, paddingVertical: 40, gap: 10 },
@@ -647,13 +688,13 @@ const styles = StyleSheet.create({
         width: 112,
         height: 112,
         borderRadius: 56,
-        backgroundColor: "#FFF3E2",
+        backgroundColor: d(p.orangeSoft, "#FFF3E2"),
         alignItems: "center",
         justifyContent: "center",
         marginBottom: 8,
     },
-    emptyTitle: { fontFamily: "Quicksand-Bold", fontSize: 20, color: C.navy },
-    emptyText: { fontFamily: "Quicksand-Medium", fontSize: 14, color: C.grey, textAlign: "center", lineHeight: 20 },
+    emptyTitle: { fontFamily: "Quicksand-Bold", fontSize: 20, color: navy },
+    emptyText: { fontFamily: "Quicksand-Medium", fontSize: 14, color: grey, textAlign: "center", lineHeight: 20 },
     emptyBtn: {
         marginTop: 14,
         flexDirection: "row",
@@ -665,4 +706,5 @@ const styles = StyleSheet.create({
         paddingVertical: 14,
     },
     emptyBtnText: { fontFamily: "Quicksand-Bold", fontSize: 15, color: C.white },
-});
+    });
+};

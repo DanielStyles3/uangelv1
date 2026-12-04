@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { verifyPayment } from "@/lib/api";
+import { useTheme } from "@/lib/theme";
 
 /**
  * Landing route for the Paystack return link (fastfood://payment?reference=…).
@@ -10,6 +11,7 @@ import { verifyPayment } from "@/lib/api";
  */
 export default function PaymentReturn() {
     const { reference } = useLocalSearchParams<{ reference?: string }>();
+    const p = useTheme();
 
     useEffect(() => {
         const go = async () => {
@@ -25,9 +27,9 @@ export default function PaymentReturn() {
     }, [reference]);
 
     return (
-        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14, backgroundColor: '#fff' }}>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14, backgroundColor: p.dark ? p.bg : '#fff' }}>
             <ActivityIndicator color="#FD652A" size="large" />
-            <Text style={{ fontFamily: 'Quicksand-SemiBold', color: '#181C2E' }}>Confirming your payment…</Text>
+            <Text style={{ fontFamily: 'Quicksand-SemiBold', color: p.dark ? p.text : '#181C2E' }}>Confirming your payment…</Text>
         </View>
     );
 }

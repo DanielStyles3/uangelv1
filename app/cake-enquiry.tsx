@@ -18,6 +18,7 @@ import { notify } from "@/lib/notice";
 import useFetch from "@/lib/useFetch";
 import useAuthStore from "@/store/auth.store";
 import { CartCustomization } from "@/type";
+import { Palette, useTheme, useThemedStyles } from "@/lib/theme";
 
 type IconName = keyof typeof Ionicons.glyphMap;
 
@@ -50,6 +51,10 @@ export default function CakeEnquiry() {
     }, [choices]);
     const { user, isAuthenticated } = useAuthStore();
     const insets = useSafeAreaInsets();
+    const styles = useThemedStyles(makeStyles);
+    const p = useTheme();
+    // Light keeps the original colours; dark uses the palette's.
+    const accent = p.dark ? p.orangeText : ORANGE;
 
     const { data: product } = useFetch({ fn: getMenuItem, params: { id: productId ?? "" }, skip: !productId });
     const subId = product?.category_id ?? "";
@@ -150,7 +155,7 @@ export default function CakeEnquiry() {
     /* ---------------- Sent ---------------- */
     if (sent) {
         return (
-            <SafeAreaView style={[styles.screen, { backgroundColor: BG }]}>
+            <SafeAreaView style={[styles.screen, styles.doneBg]}>
                 <ScrollView contentContainerStyle={styles.done}>
                     <Animated.View entering={ZoomIn.springify().damping(12)} style={styles.doneBadge}>
                         <Ionicons name="checkmark" size={46} color="#fff" />
@@ -182,7 +187,7 @@ export default function CakeEnquiry() {
                         <Ionicons name="logo-whatsapp" size={18} color="#fff" />
                         <Text style={[styles.btnText, { color: "#fff" }]}>Chat with us now</Text>
                     </TouchableOpacity>
-                    <TouchableOpacity style={[styles.btn, { backgroundColor: "#fff", borderWidth: 1, borderColor: LINE }]} onPress={() => router.replace("/requests")}>
+                    <TouchableOpacity style={[styles.btn, styles.btnPlain]} onPress={() => router.replace("/requests")}>
                         <Text style={styles.btnText}>View my requests</Text>
                     </TouchableOpacity>
                 </ScrollView>
@@ -196,7 +201,7 @@ export default function CakeEnquiry() {
             <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
                 <View style={styles.head}>
                     <TouchableOpacity style={styles.back} onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} accessibilityLabel="Back">
-                        <Ionicons name="chevron-back" size={20} color={INK} />
+                        <Ionicons name="chevron-back" size={20} color={p.dark ? p.text : INK} />
                     </TouchableOpacity>
                     <Text style={styles.headTitle}>Wedding cake enquiry</Text>
                 </View>
@@ -222,7 +227,7 @@ export default function CakeEnquiry() {
                         <View style={styles.chips}>
                             {guestsList().map((n) => (
                                 <TouchableOpacity key={n} style={[styles.chip, guestCount === n && styles.chipOn]} onPress={() => { tap(); setGuests(String(n)); }}>
-                                    <Text style={[styles.chipText, guestCount === n && { color: ORANGE }]}>{n}</Text>
+                                    <Text style={[styles.chipText, guestCount === n && { color: accent }]}>{n}</Text>
                                 </TouchableOpacity>
                             ))}
                         </View>
@@ -233,7 +238,7 @@ export default function CakeEnquiry() {
                         <View style={styles.chips}>
                             {tiersList().map((t) => (
                                 <TouchableOpacity key={t} style={[styles.chip, tiers === t && styles.chipOn]} onPress={() => { tap(); setTiers(t); }}>
-                                    <Text style={[styles.chipText, tiers === t && { color: ORANGE }]}>{t}</Text>
+                                    <Text style={[styles.chipText, tiers === t && { color: accent }]}>{t}</Text>
                                 </TouchableOpacity>
                             ))}
                         </View>
@@ -251,7 +256,7 @@ export default function CakeEnquiry() {
                             <View style={styles.chips}>
                                 {addonLines.map((l) => (
                                     <View key={`${l.question}${l.answer}`} style={[styles.chip, styles.chipOn]}>
-                                        <Text style={[styles.chipText, { color: ORANGE }]}>{l.answer}</Text>
+                                        <Text style={[styles.chipText, { color: accent }]}>{l.answer}</Text>
                                     </View>
                                 ))}
                             </View>
@@ -266,7 +271,7 @@ export default function CakeEnquiry() {
                             maxLength={1000}
                             textAlignVertical="top"
                             placeholder="e.g. White and gold, 3 tiers, vanilla and red velvet, fresh roses on top"
-                            placeholderTextColor="#A0A0AB"
+                            placeholderTextColor={p.dark ? p.faint : "#A0A0AB"}
                             style={styles.area}
                         />
                     </Field>
@@ -275,7 +280,7 @@ export default function CakeEnquiry() {
                         <View style={styles.budgetBox}>
                             <Text style={styles.naira}>₦</Text>
                             <TextInput style={styles.budgetInput} value={budgetNum ? budgetNum.toLocaleString("en-NG") : ""} onChangeText={(v) => setBudget(digitsOnly(v))}
-                                keyboardType="numeric" placeholder="250,000" placeholderTextColor="#C4C4CC" accessibilityLabel="Budget in naira" />
+                                keyboardType="numeric" placeholder="250,000" placeholderTextColor={p.dark ? p.faint : "#C4C4CC"} accessibilityLabel="Budget in naira" />
                         </View>
                     </Field>
 
@@ -291,7 +296,7 @@ export default function CakeEnquiry() {
                     </Field>
 
                     <View style={styles.payNote}>
-                        <Ionicons name="information-circle" size={18} color="#B45309" />
+                        <Ionicons name="information-circle" size={18} color={p.dark ? "#F5C04A" : "#B45309"} />
                         <Text style={styles.payNoteText}>No payment now. Once we agree the design, we send an invoice on WhatsApp and you pay by bank transfer.</Text>
                     </View>
                 </ScrollView>
@@ -310,7 +315,9 @@ export default function CakeEnquiry() {
     );
 }
 
-const Field = ({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) => (
+const Field = ({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) => {
+    const styles = useThemedStyles(makeStyles);
+    return (
     <View style={{ gap: 10 }}>
         <View style={{ gap: 2 }}>
             <Text style={styles.label}>{title}</Text>
@@ -318,58 +325,73 @@ const Field = ({ title, hint, children }: { title: string; hint?: string; childr
         </View>
         {children}
     </View>
-);
+    );
+};
 
-const Input = ({ icon, ...props }: { icon: IconName } & React.ComponentProps<typeof TextInput>) => (
+const Input = ({ icon, ...props }: { icon: IconName } & React.ComponentProps<typeof TextInput>) => {
+    const styles = useThemedStyles(makeStyles);
+    const p = useTheme();
+    return (
     <View style={styles.inputBox}>
         <Ionicons name={icon} size={18} color="#9A9AA3" />
-        <TextInput placeholderTextColor="#A0A0AB" {...props} style={styles.inputText} />
+        <TextInput placeholderTextColor={p.dark ? p.faint : "#A0A0AB"} {...props} style={styles.inputText} />
     </View>
-);
+    );
+};
 
-const styles = StyleSheet.create({
-    screen: { flex: 1, backgroundColor: "#fff" },
+const makeStyles = (p: Palette) => {
+    // Light keeps the original colours; dark swaps in the palette.
+    const d = <T,>(dark: T, light: T) => (p.dark ? dark : light);
+    const ink = d(p.text, INK);
+    const grey = d(p.muted, GREY);
+    const line = d(p.line, LINE);
+    const white = d(p.card, "#fff");
+    return StyleSheet.create({
+    screen: { flex: 1, backgroundColor: d(p.bg, "#fff") },
     head: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 10 },
-    back: { width: 38, height: 38, borderRadius: 19, backgroundColor: BG, alignItems: "center", justifyContent: "center" },
-    headTitle: { fontFamily: "Quicksand-Bold", fontSize: 18, color: INK },
+    back: { width: 38, height: 38, borderRadius: 19, backgroundColor: d(p.field, BG), alignItems: "center", justifyContent: "center" },
+    headTitle: { fontFamily: "Quicksand-Bold", fontSize: 18, color: ink },
     body: { paddingHorizontal: 16, gap: 22 },
 
-    cake: { flexDirection: "row", gap: 14, alignItems: "center", padding: 12, borderRadius: 22, backgroundColor: "#FFF8F4", borderWidth: 1, borderColor: "#FFE1D3" },
-    cakeImg: { width: 78, height: 78, borderRadius: 16, overflow: "hidden", backgroundColor: "#FFE8DD" },
-    cakeName: { fontFamily: "Quicksand-Bold", fontSize: 16, lineHeight: 21, color: INK },
-    cakeSub: { fontFamily: "Quicksand-Medium", fontSize: 12.5, color: GREY },
-    eyebrow: { fontFamily: "Quicksand-Bold", fontSize: 11, letterSpacing: 1.2, color: GREY },
+    cake: { flexDirection: "row", gap: 14, alignItems: "center", padding: 12, borderRadius: 22, backgroundColor: d(p.card, "#FFF8F4"), borderWidth: 1, borderColor: d(p.line, "#FFE1D3") },
+    cakeImg: { width: 78, height: 78, borderRadius: 16, overflow: "hidden", backgroundColor: d(p.skeleton, "#FFE8DD") },
+    cakeName: { fontFamily: "Quicksand-Bold", fontSize: 16, lineHeight: 21, color: ink },
+    cakeSub: { fontFamily: "Quicksand-Medium", fontSize: 12.5, color: grey },
+    eyebrow: { fontFamily: "Quicksand-Bold", fontSize: 11, letterSpacing: 1.2, color: grey },
 
-    label: { fontFamily: "Quicksand-Bold", fontSize: 17, color: INK },
-    hint: { fontFamily: "Quicksand-Medium", fontSize: 13, color: GREY },
+    label: { fontFamily: "Quicksand-Bold", fontSize: 17, color: ink },
+    hint: { fontFamily: "Quicksand-Medium", fontSize: 13, color: grey },
     chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-    chip: { borderWidth: 1.5, borderColor: LINE, backgroundColor: "#fff", borderRadius: 999, paddingHorizontal: 14, paddingVertical: 9 },
-    chipOn: { borderColor: ORANGE, backgroundColor: "#FFF4EE" },
-    chipText: { fontFamily: "Quicksand-Bold", fontSize: 13.5, color: INK },
-    area: { minHeight: 120, borderWidth: 1.5, borderColor: LINE, borderRadius: 18, padding: 14, fontFamily: "Quicksand-Medium", fontSize: 15, lineHeight: 21, color: INK, backgroundColor: "#FAFAFB" },
-    inputBox: { flexDirection: "row", alignItems: "center", gap: 10, borderWidth: 1.5, borderColor: LINE, borderRadius: 16, paddingHorizontal: 14, backgroundColor: "#fff", minHeight: 52 },
-    inputText: { flex: 1, fontFamily: "Quicksand-SemiBold", fontSize: 15, color: INK, paddingVertical: 12 },
-    budgetBox: { flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1.5, borderColor: LINE, borderRadius: 18, paddingHorizontal: 16, backgroundColor: "#fff" },
-    naira: { fontFamily: "Quicksand-Bold", fontSize: 22, color: ORANGE },
-    budgetInput: { flex: 1, fontFamily: "Quicksand-Bold", fontSize: 22, color: INK, paddingVertical: 12 },
-    payNote: { flexDirection: "row", gap: 10, alignItems: "flex-start", padding: 14, borderRadius: 16, backgroundColor: "#FFF7E6" },
-    payNoteText: { flex: 1, fontFamily: "Quicksand-SemiBold", fontSize: 13, lineHeight: 18, color: "#92400E" },
+    chip: { borderWidth: 1.5, borderColor: line, backgroundColor: white, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 9 },
+    chipOn: { borderColor: ORANGE, backgroundColor: d(p.orangeSoft, "#FFF4EE") },
+    chipText: { fontFamily: "Quicksand-Bold", fontSize: 13.5, color: ink },
+    area: { minHeight: 120, borderWidth: 1.5, borderColor: line, borderRadius: 18, padding: 14, fontFamily: "Quicksand-Medium", fontSize: 15, lineHeight: 21, color: ink, backgroundColor: d(p.field, "#FAFAFB") },
+    inputBox: { flexDirection: "row", alignItems: "center", gap: 10, borderWidth: 1.5, borderColor: line, borderRadius: 16, paddingHorizontal: 14, backgroundColor: white, minHeight: 52 },
+    inputText: { flex: 1, fontFamily: "Quicksand-SemiBold", fontSize: 15, color: ink, paddingVertical: 12 },
+    budgetBox: { flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1.5, borderColor: line, borderRadius: 18, paddingHorizontal: 16, backgroundColor: white },
+    naira: { fontFamily: "Quicksand-Bold", fontSize: 22, color: d(p.orangeText, ORANGE) },
+    budgetInput: { flex: 1, fontFamily: "Quicksand-Bold", fontSize: 22, color: ink, paddingVertical: 12 },
+    payNote: { flexDirection: "row", gap: 10, alignItems: "flex-start", padding: 14, borderRadius: 16, backgroundColor: d("rgba(245,192,74,0.12)", "#FFF7E6") },
+    payNoteText: { flex: 1, fontFamily: "Quicksand-SemiBold", fontSize: 13, lineHeight: 18, color: d("#F5C04A", "#92400E") },
 
-    foot: { flexDirection: "row", gap: 10, paddingHorizontal: 16, paddingTop: 10, borderTopWidth: 1, borderTopColor: LINE, backgroundColor: "#fff" },
+    foot: { flexDirection: "row", gap: 10, paddingHorizontal: 16, paddingTop: 10, borderTopWidth: 1, borderTopColor: line, backgroundColor: d(p.bg, "#fff") },
     waRound: { width: 56, height: 56, borderRadius: 28, backgroundColor: "#1FA855", alignItems: "center", justifyContent: "center" },
     go: { flex: 1, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center", height: 56, borderRadius: 999, backgroundColor: ORANGE },
     goText: { fontFamily: "Quicksand-Bold", fontSize: 16, color: "#fff" },
 
     done: { flexGrow: 1, alignItems: "center", justifyContent: "center", padding: 24, gap: 16 },
     doneBadge: { width: 96, height: 96, borderRadius: 48, backgroundColor: "#2F9B65", alignItems: "center", justifyContent: "center" },
-    doneTitle: { fontFamily: "Quicksand-Bold", fontSize: 26, color: INK },
-    doneText: { fontFamily: "Quicksand-Medium", fontSize: 15, lineHeight: 21, color: GREY, textAlign: "center" },
-    card: { alignSelf: "stretch", backgroundColor: "#fff", borderRadius: 22, padding: 18, gap: 12, borderWidth: 1, borderColor: LINE },
+    doneTitle: { fontFamily: "Quicksand-Bold", fontSize: 26, color: ink },
+    doneText: { fontFamily: "Quicksand-Medium", fontSize: 15, lineHeight: 21, color: grey, textAlign: "center" },
+    card: { alignSelf: "stretch", backgroundColor: white, borderRadius: 22, padding: 18, gap: 12, borderWidth: 1, borderColor: line },
     tlRow: { flexDirection: "row", gap: 12 },
-    tlIcon: { width: 34, height: 34, borderRadius: 12, backgroundColor: "#FFF1EA", alignItems: "center", justifyContent: "center" },
-    tlLine: { flex: 1, width: 2, backgroundColor: "#FFD9C8", marginTop: 4 },
-    tlTitle: { fontFamily: "Quicksand-Bold", fontSize: 14.5, color: INK },
-    tlText: { fontFamily: "Quicksand-Medium", fontSize: 13, color: GREY, marginTop: 1 },
+    tlIcon: { width: 34, height: 34, borderRadius: 12, backgroundColor: d(p.orangeSoft, "#FFF1EA"), alignItems: "center", justifyContent: "center" },
+    tlLine: { flex: 1, width: 2, backgroundColor: d("rgba(255,107,44,0.35)", "#FFD9C8"), marginTop: 4 },
+    tlTitle: { fontFamily: "Quicksand-Bold", fontSize: 14.5, color: ink },
+    tlText: { fontFamily: "Quicksand-Medium", fontSize: 13, color: grey, marginTop: 1 },
     btn: { alignSelf: "stretch", flexDirection: "row", gap: 8, justifyContent: "center", borderRadius: 999, paddingVertical: 16, alignItems: "center" },
-    btnText: { fontFamily: "Quicksand-Bold", fontSize: 15, color: INK },
-});
+    btnText: { fontFamily: "Quicksand-Bold", fontSize: 15, color: ink },
+    doneBg: { backgroundColor: d(p.bg, BG) },
+    btnPlain: { backgroundColor: white, borderWidth: 1, borderColor: line },
+    });
+};

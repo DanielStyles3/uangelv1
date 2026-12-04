@@ -13,6 +13,8 @@ import { NoticeHost } from "@/lib/notice";
 import { listenForShopChanges, warmCatalog } from "@/lib/catalog";
 import { warmAppConfig } from "@/lib/appConfig";
 import { hydrateDataCache } from "@/lib/dataCache";
+import { ThemeScope, useAppPalette, useThemeMode } from "@/lib/theme";
+import { colorScheme } from "nativewind";
 
 // Keep the native splash up until <AnimatedSplash> has drawn its first frame.
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -35,6 +37,10 @@ Sentry.init({
 
 export default Sentry.wrap(function RootLayout() {
   const { isLoading, fetchAuthenticatedUser } = useAuthStore();
+  // Light / Dark / Auto (Profile → Look): drives the palette and NativeWind's dark: classes.
+  const p = useAppPalette();
+  const mode = useThemeMode((s) => s.mode);
+  useEffect(() => { colorScheme.set(mode === 'auto' ? 'system' : mode); }, [mode]);
 
   const [fontsLoaded, error] = useFonts({
     // Names must match the fontFamily entries in tailwind.config.js exactly.
@@ -82,11 +88,13 @@ export default Sentry.wrap(function RootLayout() {
 
   return (
     <>
-      {/* Dark clock/battery icons on our white screens (auth + splash set "light" while they're shown). */}
-      <StatusBar style="dark" />
-      {ready && <Stack screenOptions={{ headerShown: false }} />}
+      {/* Clock/battery icons follow the theme (auth + splash set "light" while they're shown). */}
+      <StatusBar style={p.dark ? "light" : "dark"} />
+      <ThemeScope>
+        {ready && <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: p.bg } }} />}
       {!splashDone && <AnimatedSplash ready={ready} onFinish={finishSplash} />}
       <NoticeHost />
+      </ThemeScope>
     </>
   );
 });

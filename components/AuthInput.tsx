@@ -2,6 +2,8 @@ import { ReactNode, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, TextInputProps, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
+import { Palette, useTheme, useThemedStyles } from "@/lib/theme";
+
 const ORANGE = "#FD652A";
 
 interface AuthInputProps {
@@ -51,18 +53,23 @@ const AuthInput = ({
 }: AuthInputProps) => {
     const [focused, setFocused] = useState(false);
     const [hidden, setHidden] = useState(secure);
+    const p = useTheme();
+    const styles = useThemedStyles(makeStyles);
+    const ok = p.dark ? p.green : "#15803D";
+    const bad = p.dark ? p.danger : "#B91C1C";
+    const idle = p.dark ? p.faint : "#9A9AA3";
 
     return (
         <View style={styles.wrapper}>
             <Text style={styles.label}>{label}</Text>
             <View style={[styles.box, focused && styles.boxFocused, tone === "success" && styles.boxSuccess, tone === "error" && styles.boxError]}>
-                <Ionicons name={icon} size={20} color={tone === "success" ? "#15803D" : tone === "error" ? "#B91C1C" : focused ? ORANGE : "#9A9AA3"} />
+                <Ionicons name={icon} size={20} color={tone === "success" ? ok : tone === "error" ? bad : focused ? ORANGE : idle} />
                 <TextInput
                     style={[styles.input, code && value.length > 0 && styles.inputCode]}
                     value={value}
                     onChangeText={onChangeText}
                     placeholder={placeholder}
-                    placeholderTextColor="#A9A9B2"
+                    placeholderTextColor={p.dark ? p.faint : "#A9A9B2"}
                     secureTextEntry={hidden}
                     keyboardType={keyboardType}
                     autoCapitalize={autoCapitalize}
@@ -84,7 +91,7 @@ const AuthInput = ({
                         accessibilityRole="button"
                         accessibilityLabel={hidden ? "Show password" : "Hide password"}
                     >
-                        <Ionicons name={hidden ? "eye-outline" : "eye-off-outline"} size={20} color="#9A9AA3" />
+                        <Ionicons name={hidden ? "eye-outline" : "eye-off-outline"} size={20} color={idle} />
                     </Pressable>
                 )}
             </View>
@@ -92,12 +99,12 @@ const AuthInput = ({
     );
 };
 
-const styles = StyleSheet.create({
+const makeStyles = (p: Palette) => StyleSheet.create({
     wrapper: { width: "100%" },
     label: {
         fontFamily: "Quicksand-Bold",
         fontSize: 13,
-        color: "#181C2E",
+        color: p.dark ? p.text : "#181C2E",
         marginBottom: 8,
         marginLeft: 4,
         letterSpacing: 0.3,
@@ -108,18 +115,18 @@ const styles = StyleSheet.create({
         height: 56,
         borderRadius: 16,
         paddingHorizontal: 16,
-        backgroundColor: "#F5F5F7",
+        backgroundColor: p.dark ? p.card : "#F5F5F7",
         borderWidth: 1.5,
-        borderColor: "transparent",
+        borderColor: p.dark ? p.line : "transparent",
     },
     // Only colors change on focus: toggling elevation/shadow on Android re-creates the
     // native view layer around the TextInput, which can make the keyboard flicker/close.
     boxFocused: {
-        backgroundColor: "#FFFFFF",
+        backgroundColor: p.dark ? p.field : "#FFFFFF",
         borderColor: ORANGE,
     },
-    boxSuccess: { backgroundColor: "#F0FAF4", borderColor: "#15803D" },
-    boxError: { backgroundColor: "#FEF2F2", borderColor: "#DC2626" },
+    boxSuccess: p.dark ? { backgroundColor: p.greenSoft, borderColor: p.green } : { backgroundColor: "#F0FAF4", borderColor: "#15803D" },
+    boxError: p.dark ? { backgroundColor: p.dangerSoft, borderColor: p.danger } : { backgroundColor: "#FEF2F2", borderColor: "#DC2626" },
     inputCode: { fontFamily: "Quicksand-Bold", fontSize: 18, letterSpacing: 4 },
     input: {
         flex: 1,
@@ -127,7 +134,7 @@ const styles = StyleSheet.create({
         marginLeft: 12,
         fontFamily: "Quicksand-SemiBold",
         fontSize: 16,
-        color: "#181C2E",
+        color: p.dark ? p.text : "#181C2E",
     },
 });
 

@@ -8,6 +8,7 @@ import { WebView, WebViewNavigation } from "react-native-webview";
 import { startPayment, verifyPayment } from "@/lib/api";
 import { notify } from "@/lib/notice";
 import { useCartStore } from "@/store/cart.store";
+import { Palette, useTheme, useThemedStyles } from "@/lib/theme";
 
 const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL ?? "";
 // Paystack redirects here after a successful payment; we intercept it inside the WebView
@@ -26,6 +27,8 @@ type Outcome = "paid" | "pending" | "failed" | "cancelled";
 export default function PayScreen() {
     const { orderId, from } = useLocalSearchParams<{ orderId: string; from?: string }>();
     const fromCheckout = from === 'checkout';
+    const styles = useThemedStyles(makeStyles);
+    const p = useTheme();
     const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [finishing, setFinishing] = useState(false);
@@ -134,10 +137,10 @@ export default function PayScreen() {
             <Stack.Screen options={{ gestureEnabled: false }} />
             <View style={styles.bar}>
                 <TouchableOpacity onPress={confirmClose} hitSlop={12} accessibilityLabel="Close payment">
-                    <Ionicons name="close" size={24} color="#181C2E" />
+                    <Ionicons name="close" size={24} color={p.dark ? p.text : "#181C2E"} />
                 </TouchableOpacity>
                 <View style={styles.barTitle}>
-                    <Ionicons name="lock-closed" size={14} color="#2F9B65" />
+                    <Ionicons name="lock-closed" size={14} color={p.dark ? p.green : "#2F9B65"} />
                     <Text style={styles.barText}>Secure payment · Paystack</Text>
                 </View>
                 <View style={{ width: 24 }} />
@@ -145,7 +148,7 @@ export default function PayScreen() {
 
             {error ? (
                 <View style={styles.center}>
-                    <Ionicons name="alert-circle-outline" size={44} color="#F14141" />
+                    <Ionicons name="alert-circle-outline" size={44} color={p.dark ? p.danger : "#F14141"} />
                     <Text style={styles.errorTitle}>Couldn&apos;t start payment</Text>
                     <Text style={styles.errorBody}>{error}</Text>
                     <TouchableOpacity style={styles.btn} onPress={() => goToOrder('cancelled')}>
@@ -160,7 +163,7 @@ export default function PayScreen() {
             ) : (
                 <WebView
                     source={{ uri: checkoutUrl }}
-                    style={{ flex: 1 }}
+                    style={{ flex: 1, backgroundColor: p.dark ? p.bg : undefined }}
                     startInLoadingState
                     renderLoading={() => (
                         <View style={[StyleSheet.absoluteFill, styles.center]}>
@@ -185,21 +188,27 @@ export default function PayScreen() {
     );
 }
 
-const styles = StyleSheet.create({
-    screen: { flex: 1, backgroundColor: '#fff' },
+const makeStyles = (p: Palette) => {
+    // Light keeps the original colours; dark swaps in the palette.
+    const d = <T,>(dark: T, light: T) => (p.dark ? dark : light);
+    const ink = d(p.text, '#181C2E');
+    const grey = d(p.muted, '#878787');
+    return StyleSheet.create({
+    screen: { flex: 1, backgroundColor: d(p.bg, '#fff') },
     bar: {
         flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
         paddingHorizontal: 16, paddingVertical: 12,
-        borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#E6E6EA',
+        borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: d(p.line, '#E6E6EA'),
     },
     barTitle: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-    barText: { fontFamily: 'Quicksand-Bold', fontSize: 14, color: '#181C2E' },
-    center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 10, backgroundColor: '#fff' },
-    loadingText: { fontFamily: 'Quicksand-SemiBold', fontSize: 14, color: '#878787', marginTop: 6 },
-    errorTitle: { fontFamily: 'Quicksand-Bold', fontSize: 18, color: '#181C2E' },
-    errorBody: { fontFamily: 'Quicksand-Medium', fontSize: 14, color: '#878787', textAlign: 'center' },
+    barText: { fontFamily: 'Quicksand-Bold', fontSize: 14, color: ink },
+    center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 10, backgroundColor: d(p.bg, '#fff') },
+    loadingText: { fontFamily: 'Quicksand-SemiBold', fontSize: 14, color: grey, marginTop: 6 },
+    errorTitle: { fontFamily: 'Quicksand-Bold', fontSize: 18, color: ink },
+    errorBody: { fontFamily: 'Quicksand-Medium', fontSize: 14, color: grey, textAlign: 'center' },
     btn: { marginTop: 12, backgroundColor: '#FD652A', borderRadius: 999, paddingHorizontal: 24, paddingVertical: 14 },
     btnText: { fontFamily: 'Quicksand-Bold', fontSize: 15, color: '#fff' },
-    overlay: { backgroundColor: 'rgba(24,28,46,0.75)', alignItems: 'center', justifyContent: 'center', gap: 12 },
+    overlay: { backgroundColor: d('rgba(0,0,0,0.75)', 'rgba(24,28,46,0.75)'), alignItems: 'center', justifyContent: 'center', gap: 12 },
     overlayText: { fontFamily: 'Quicksand-Bold', fontSize: 15, color: '#fff' },
-});
+    });
+};

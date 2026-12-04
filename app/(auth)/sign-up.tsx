@@ -8,9 +8,10 @@ import Animated from "react-native-reanimated";
 import {useDebounce} from "use-debounce";
 
 import AuthInput from "@/components/AuthInput";
-import AuthScreen, {AuthButton, authStyles} from "@/components/AuthScreen";
+import AuthScreen, {AuthButton, useAuthStyles} from "@/components/AuthScreen";
 import {checkReferralCode, createUser} from "@/lib/api";
 import {popIn} from "@/lib/motion";
+import {Palette, useTheme, useThemedStyles} from "@/lib/theme";
 import useAuthStore from "@/store/auth.store";
 
 import { notify } from "@/lib/notice";
@@ -22,6 +23,12 @@ const SignUp = () => {
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [form, setForm] = useState({ name: '', email: '', password: '', referral: '' });
     const { fetchAuthenticatedUser } = useAuthStore();
+    const authStyles = useAuthStyles();
+    const styles = useThemedStyles(makeStyles);
+    const p = useTheme();
+    const okColor = p.dark ? p.green : "#15803D";
+    const badColor = p.dark ? p.danger : "#DC2626";
+    const badText = p.dark ? p.danger : "#B91C1C";
 
     // Live referral check: once typing stops (and the code is long enough) ask the server,
     // and remember which code the answer is for so a stale answer is never shown.
@@ -137,7 +144,7 @@ const SignUp = () => {
                     returnKeyType="next"
                 />
                 {form.password.length > 0 && form.password.length < 6 && (
-                    <Text style={[authStyles.hint, { color: '#B91C1C' }]}>{6 - form.password.length} more character{6 - form.password.length === 1 ? '' : 's'} needed</Text>
+                    <Text style={[authStyles.hint, { color: badText }]}>{6 - form.password.length} more character{6 - form.password.length === 1 ? '' : 's'} needed</Text>
                 )}
             </View>
 
@@ -155,21 +162,21 @@ const SignUp = () => {
                     code
                     tone={codeState === 'valid' ? 'success' : codeState === 'invalid' ? 'error' : undefined}
                     right={
-                        codeState === 'checking' ? <ActivityIndicator size="small" color="#9A9AA3" />
-                        : codeState === 'valid' ? <Ionicons name="checkmark-circle" size={22} color="#15803D" />
-                        : codeState === 'invalid' ? <Ionicons name="close-circle" size={22} color="#DC2626" />
+                        codeState === 'checking' ? <ActivityIndicator size="small" color={p.dark ? p.faint : "#9A9AA3"} />
+                        : codeState === 'valid' ? <Ionicons name="checkmark-circle" size={22} color={okColor} />
+                        : codeState === 'invalid' ? <Ionicons name="close-circle" size={22} color={badColor} />
                         : null
                     }
                 />
                 {codeState === 'valid' ? (
                     <Animated.View key="valid" entering={popIn()} style={[styles.note, styles.noteGreen]} accessibilityLiveRegion="polite">
                         <View style={styles.tick}><Ionicons name="checkmark" size={15} color="#fff" /></View>
-                        <Text style={[styles.noteText, { color: '#166534' }]}>{check?.firstName || 'Your friend'} invited you. Code accepted.</Text>
+                        <Text style={[styles.noteText, { color: p.dark ? p.green : '#166534' }]}>{check?.firstName || 'Your friend'} invited you. Code accepted.</Text>
                     </Animated.View>
                 ) : codeState === 'invalid' ? (
                     <Animated.View key="invalid" entering={popIn()} style={[styles.note, styles.noteRed]} accessibilityLiveRegion="polite">
-                        <Ionicons name="alert-circle" size={22} color="#DC2626" />
-                        <Text style={[styles.noteText, { color: '#B91C1C' }]}>We don’t know the code “{code}”. Check it with your friend, or leave it empty.</Text>
+                        <Ionicons name="alert-circle" size={22} color={badColor} />
+                        <Text style={[styles.noteText, { color: badText }]}>We don’t know the code “{code}”. Check it with your friend, or leave it empty.</Text>
                     </Animated.View>
                 ) : codeState === 'checking' ? (
                     <Text style={styles.hint}>Checking your code…</Text>
@@ -190,13 +197,13 @@ const SignUp = () => {
         </AuthScreen>
     )
 }
-const styles = StyleSheet.create({
+const makeStyles = (p: Palette) => StyleSheet.create({
     note: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 11 },
-    noteGreen: { backgroundColor: '#E9F8EF' },
-    noteRed: { backgroundColor: '#FEF2F2' },
+    noteGreen: { backgroundColor: p.dark ? p.greenSoft : '#E9F8EF' },
+    noteRed: { backgroundColor: p.dark ? p.dangerSoft : '#FEF2F2' },
     noteText: { flex: 1, fontFamily: 'Quicksand-Bold', fontSize: 13, lineHeight: 18 },
     tick: { width: 24, height: 24, borderRadius: 12, backgroundColor: '#15803D', alignItems: 'center', justifyContent: 'center' },
-    hint: { fontFamily: 'Quicksand-SemiBold', fontSize: 12.5, lineHeight: 17, color: '#5B5B66', marginLeft: 4 },
+    hint: { fontFamily: 'Quicksand-SemiBold', fontSize: 12.5, lineHeight: 17, color: p.dark ? p.muted : '#5B5B66', marginLeft: 4 },
 });
 
 export default SignUp

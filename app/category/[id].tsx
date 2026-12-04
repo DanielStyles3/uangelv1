@@ -296,23 +296,26 @@ function ProductTile({ item }: { item: MenuItem }) {
 function ServiceCategory({ id }: { id: string }) {
     const { data: category, loading: categoryLoading } = useFetch({ fn: getCategory, params: { id: id ?? '' }, skip: !id, key: 'shop:category', initial: () => snapCategory(id) });
     const { data: subcategories, loading: subsLoading } = useFetch({ fn: getSubcategories, params: { parentId: id ?? '' }, skip: !id, key: 'shop:subcategories', initial: () => snapSubcategories(id) });
+    // Light keeps the classic look; dark only swaps the colours.
+    const p = useTheme();
+    const placeholderIcon = p.dark ? p.faint : '#C4C4CC';
 
     if (categoryLoading && !category) {
         return (
-            <SafeAreaView className="flex-1 bg-white px-5 pt-5">
+            <SafeAreaView className="flex-1 bg-white dark:bg-[#14100E] px-5 pt-5">
                 <CustomHeader title="" />
-                <View style={{ height: 160, borderRadius: 24, backgroundColor: '#F5F5F7', marginTop: 8 }} />
+                <View style={{ height: 160, borderRadius: 24, backgroundColor: p.dark ? p.skeleton : '#F5F5F7', marginTop: 8 }} />
             </SafeAreaView>
         );
     }
 
     if (!category) {
         return (
-            <SafeAreaView className="flex-1 bg-white px-5 pt-5">
+            <SafeAreaView className="flex-1 bg-white dark:bg-[#14100E] px-5 pt-5">
                 <CustomHeader title="Category" />
                 <View className="flex-1 items-center justify-center gap-y-3 pb-20">
-                    <Ionicons name="search-outline" size={52} color="#C4C4CC" />
-                    <Text className="paragraph-bold text-dark-100">Category not found</Text>
+                    <Ionicons name="search-outline" size={52} color={placeholderIcon} />
+                    <Text className="paragraph-bold text-dark-100 dark:text-[#FFF4EC]">Category not found</Text>
                     <View className="w-40">
                         <CustomButton title="Go home" onPress={() => router.replace('/')} />
                     </View>
@@ -324,7 +327,7 @@ function ServiceCategory({ id }: { id: string }) {
     const isService = category.kind === 'service';
 
     return (
-        <SafeAreaView className="flex-1 bg-white">
+        <SafeAreaView className="flex-1 bg-white dark:bg-[#14100E]">
             <FlatList
                 data={subcategories ?? []}
                 keyExtractor={(item) => item.id}
@@ -341,7 +344,7 @@ function ServiceCategory({ id }: { id: string }) {
                             <CategoryCard category={category} interactive={false} />
                         </View>
                         {category.description && (
-                            <Text className="paragraph-medium text-gray-200 mt-1">{category.description}</Text>
+                            <Text className="paragraph-medium text-gray-200 dark:text-[#BCA99C] mt-1">{category.description}</Text>
                         )}
                         <View className="mt-5">
                             {isService ? (
@@ -351,16 +354,16 @@ function ServiceCategory({ id }: { id: string }) {
                             )}
                         </View>
                         {(subcategories?.length ?? 0) > 0 && (
-                            <Text className="h3-bold text-dark-100 mt-8">{isService ? 'What are you planning?' : 'Shop by type'}</Text>
+                            <Text className="h3-bold text-dark-100 dark:text-[#FFF4EC] mt-8">{isService ? 'What are you planning?' : 'Shop by type'}</Text>
                         )}
                     </View>
                 )}
                 ListEmptyComponent={() =>
                     subsLoading ? null : (
                         <View className="py-10 items-center gap-y-2">
-                            <Ionicons name="basket-outline" size={44} color="#C4C4CC" />
-                            <Text className="paragraph-bold text-dark-100">No sections here yet</Text>
-                            <Text className="body-regular text-gray-200 text-center">Check back soon, or browse everything in {category.name}.</Text>
+                            <Ionicons name="basket-outline" size={44} color={placeholderIcon} />
+                            <Text className="paragraph-bold text-dark-100 dark:text-[#FFF4EC]">No sections here yet</Text>
+                            <Text className="body-regular text-gray-200 dark:text-[#BCA99C] text-center">Check back soon, or browse everything in {category.name}.</Text>
                         </View>
                     )
                 }

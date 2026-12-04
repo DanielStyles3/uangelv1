@@ -4,6 +4,8 @@ import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import Animated, { FadeIn, FadeOut, ZoomIn } from "react-native-reanimated";
 
+import { Palette, useTheme, useThemedStyles } from "@/lib/theme";
+
 /**
  * Branded pop-up messages: a drop-in replacement for React Native's grey Alert.alert.
  *   notify("Password updated", "You're signed in with your new password.");
@@ -26,6 +28,16 @@ const TONES: Record<NoticeTone, { icon: keyof typeof Ionicons.glyphMap; fg: stri
     warning: { icon: "alert", fg: "#fff", bg: "#F59E0B", ring: "#FEF3C7" },
     confirm: { icon: "help", fg: "#fff", bg: ORANGE, ring: "#FFE8DD" },
     info: { icon: "information", fg: "#fff", bg: NAVY, ring: "#E8E9F0" },
+};
+
+/** On a dark card the pale rings become soft tints of the icon colour (navy would vanish, so info turns orange). */
+const DARK_TONES: Record<NoticeTone, { bg: string; ring: string }> = {
+    success: { bg: "#16A34A", ring: "rgba(22,163,74,0.22)" },
+    error: { bg: "#DC2626", ring: "rgba(220,38,38,0.22)" },
+    danger: { bg: "#DC2626", ring: "rgba(220,38,38,0.22)" },
+    warning: { bg: "#F59E0B", ring: "rgba(245,158,11,0.22)" },
+    confirm: { bg: ORANGE, ring: "rgba(253,101,42,0.22)" },
+    info: { bg: ORANGE, ring: "rgba(253,101,42,0.22)" },
 };
 
 const ERROR_WORDS = /couldn|can[’']?t|cannot|error|failed|wrong|invalid|not (be )?(found|available|sent|saved)|unavailable|expired|no internet|offline|denied|problem/i;
@@ -64,6 +76,8 @@ const label = (b: NoticeButton, only: boolean, tone: NoticeTone) =>
     b.text && !(only && /^ok$/i.test(b.text)) ? b.text : tone === "success" ? "Great" : tone === "error" ? "Okay" : "Got it";
 
 export function NoticeHost() {
+    const p = useTheme();
+    const styles = useThemedStyles(makeStyles);
     const [items, setItems] = useState<Notice[]>(queue);
     useEffect(() => {
         listeners.add(setItems);
@@ -81,7 +95,7 @@ export function NoticeHost() {
 
     if (!current) return null;
 
-    const t = TONES[current.tone];
+    const t = p.dark ? { ...TONES[current.tone], ...DARK_TONES[current.tone] } : TONES[current.tone];
     const only = current.buttons.length === 1;
     const cancel = current.buttons.find((b) => b.style === "cancel");
     // Two buttons sit side by side (cancel first); three or more stack.
@@ -114,7 +128,7 @@ export function NoticeHost() {
                             const isCancel = b.style === "cancel";
                             const isDanger = b.style === "destructive";
                             const primary = !isCancel && (only || i === ordered.length - 1 || isDanger);
-                            const bg = isDanger ? "#DC2626" : primary ? (current.tone === "success" ? NAVY : ORANGE) : "#F2F2F5";
+                            const bg = isDanger ? "#DC2626" : primary ? (current.tone === "success" && !p.dark ? NAVY : ORANGE) : p.dark ? p.field : "#F2F2F5";
                             return (
                                 // TouchableOpacity with a plain style: NativeWind drops Pressable's style function,
                                 // which left these buttons without a background (white "Leave" text on white).
@@ -125,7 +139,7 @@ export function NoticeHost() {
                                     style={[styles.btn, row ? styles.btnRow : null, { backgroundColor: bg }]}
                                     accessibilityRole="button"
                                 >
-                                    <Text style={[styles.btnText, { color: primary || isDanger ? "#fff" : NAVY }]} numberOfLines={1}>
+                                    <Text style={[styles.btnText, { color: primary || isDanger ? "#fff" : p.dark ? p.text : NAVY }]} numberOfLines={1}>
                                         {label(b, only, current.tone)}
                                     </Text>
                                 </TouchableOpacity>
@@ -138,16 +152,17 @@ export function NoticeHost() {
     );
 }
 
-const styles = StyleSheet.create({
-    backdrop: { flex: 1, backgroundColor: "rgba(24,28,46,0.55)", alignItems: "center", justifyContent: "center", padding: 24 },
+// Light values are kept exactly as they were; dark swaps in palette tokens.
+const makeStyles = (p: Palette) => StyleSheet.create({
+    backdrop: { flex: 1, backgroundColor: p.dark ? "rgba(0,0,0,0.65)" : "rgba(24,28,46,0.55)", alignItems: "center", justifyContent: "center", padding: 24 },
     card: {
-        width: "100%", maxWidth: 360, backgroundColor: "#fff", borderRadius: 30, paddingHorizontal: 22, paddingTop: 26, paddingBottom: 20,
-        alignItems: "center", shadowColor: NAVY, shadowOpacity: 0.25, shadowRadius: 30, shadowOffset: { width: 0, height: 16 }, elevation: 24,
+        width: "100%", maxWidth: 360, backgroundColor: p.dark ? p.card : "#fff", borderRadius: 30, paddingHorizontal: 22, paddingTop: 26, paddingBottom: 20,
+        alignItems: "center", shadowColor: p.dark ? "#000" : NAVY, shadowOpacity: p.dark ? 0.5 : 0.25, shadowRadius: 30, shadowOffset: { width: 0, height: 16 }, elevation: 24,
     },
     ring: { width: 80, height: 80, borderRadius: 40, alignItems: "center", justifyContent: "center", marginBottom: 16 },
     icon: { width: 58, height: 58, borderRadius: 29, alignItems: "center", justifyContent: "center" },
-    title: { fontFamily: "Quicksand-Bold", fontSize: 20, lineHeight: 26, color: NAVY, textAlign: "center" },
-    message: { fontFamily: "Quicksand-SemiBold", fontSize: 14.5, lineHeight: 21, color: GREY, textAlign: "center", marginTop: 8 },
+    title: { fontFamily: "Quicksand-Bold", fontSize: 20, lineHeight: 26, color: p.dark ? p.text : NAVY, textAlign: "center" },
+    message: { fontFamily: "Quicksand-SemiBold", fontSize: 14.5, lineHeight: 21, color: p.dark ? p.muted : GREY, textAlign: "center", marginTop: 8 },
     buttons: { alignSelf: "stretch", gap: 10, marginTop: 22 },
     buttonsRow: { flexDirection: "row" },
     btn: { height: 52, borderRadius: 999, alignItems: "center", justifyContent: "center", paddingHorizontal: 16 },

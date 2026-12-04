@@ -6,6 +6,7 @@ import { Ionicons } from "@expo/vector-icons";
 import Constants from "expo-constants";
 
 import CustomHeader from "@/components/CustomHeader";
+import { Palette, useThemedStyles } from "@/lib/theme";
 
 const ORANGE = '#FD652A';
 const LOGO_ORANGE = '#FD652A';
@@ -63,15 +64,19 @@ const P = ({ style, children }: { style: StyleProp<TextStyle>; children: ReactNo
     <Text style={[style, { paddingBottom: 2 }]} textBreakStrategy="simple">{children}</Text>
 );
 
-const Section = ({ index, title, children }: { index: number; title: string; children: ReactNode }) => (
-    <Animated.View entering={FadeInDown.delay(index * 80)} style={styles.section}>
-        <Text style={styles.sectionTitle}>{title}</Text>
-        {children}
-    </Animated.View>
-);
+const Section = ({ index, title, children }: { index: number; title: string; children: ReactNode }) => {
+    const styles = useThemedStyles(makeStyles);
+    return (
+        <Animated.View entering={FadeInDown.delay(index * 80)} style={styles.section}>
+            <Text style={styles.sectionTitle}>{title}</Text>
+            {children}
+        </Animated.View>
+    );
+};
 
 const About = () => {
     const version = Constants.expoConfig?.version ?? '1.0.0';
+    const styles = useThemedStyles(makeStyles);
 
     return (
         <SafeAreaView style={styles.safe} edges={['top']}>
@@ -270,8 +275,11 @@ const shadow = {
     elevation: 2,
 };
 
-const styles = StyleSheet.create({
-    safe: { flex: 1, backgroundColor: BG },
+/** Light keeps the soft navy shadow; dark relies on the lifted card colour. */
+const shadowOf = (p: Palette) => (p.dark ? { ...shadow, shadowColor: '#000', shadowOpacity: 0.3, elevation: 0 } : shadow);
+
+const makeStyles = (p: Palette) => StyleSheet.create({
+    safe: { flex: 1, backgroundColor: p.dark ? p.bg : BG },
     content: { padding: 20, paddingBottom: 40 },
     flex: { flex: 1 },
     mb: { marginBottom: 12 },
@@ -283,7 +291,7 @@ const styles = StyleSheet.create({
         paddingHorizontal: 20,
         alignItems: 'center',
         marginTop: 8,
-        ...shadow,
+        ...shadowOf(p),
     },
     heroLogo: { width: 110, height: 110, marginBottom: 14 },
     heroTitle: { fontFamily: 'Quicksand-Bold', fontSize: 22, color: '#FFFFFF', textAlign: 'center' },
@@ -306,7 +314,7 @@ const styles = StyleSheet.create({
         marginBottom: 12,
     },
 
-    card: { backgroundColor: '#FFFFFF', borderRadius: 20, padding: 18, ...shadow },
+    card: { backgroundColor: p.dark ? p.card : '#FFFFFF', borderRadius: 20, padding: 18, ...shadowOf(p) },
     iconBadge: {
         width: 42,
         height: 42,
@@ -326,9 +334,9 @@ const styles = StyleSheet.create({
         marginBottom: 10,
     },
 
-    body: { fontFamily: 'Quicksand-Regular', fontSize: 15, lineHeight: 23, color: NAVY },
-    bodyMedium: { fontFamily: 'Quicksand-Medium', fontSize: 15, lineHeight: 22, color: NAVY },
-    small: { fontFamily: 'Quicksand-Regular', fontSize: 13, lineHeight: 19, color: GREY },
+    body: { fontFamily: 'Quicksand-Regular', fontSize: 15, lineHeight: 23, color: p.dark ? p.text : NAVY },
+    bodyMedium: { fontFamily: 'Quicksand-Medium', fontSize: 15, lineHeight: 22, color: p.dark ? p.text : NAVY },
+    small: { fontFamily: 'Quicksand-Regular', fontSize: 13, lineHeight: 19, color: p.dark ? p.muted : GREY },
 
     bulletRow: { flexDirection: 'row', alignItems: 'flex-start', marginTop: 12 },
     bulletIcon: { marginRight: 10, marginTop: 2 },
@@ -341,7 +349,7 @@ const styles = StyleSheet.create({
         borderRadius: 20,
         padding: 18,
     },
-    highlightText: { fontFamily: 'Quicksand-Medium', fontSize: 15, lineHeight: 23, color: NAVY },
+    highlightText: { fontFamily: 'Quicksand-Medium', fontSize: 15, lineHeight: 23, color: p.dark ? p.text : NAVY },
     highlightLead: { fontFamily: 'Quicksand-Bold', color: ORANGE },
 
     timelineRow: { flexDirection: 'row' },
@@ -360,11 +368,11 @@ const styles = StyleSheet.create({
     timelineTextSpaced: { paddingBottom: 18 },
 
     statement: {
-        backgroundColor: NAVY,
+        backgroundColor: p.dark ? p.field : NAVY,
         borderRadius: 24,
         padding: 22,
         marginBottom: 16,
-        ...shadow,
+        ...shadowOf(p),
     },
     statementText: {
         fontFamily: 'Quicksand-Bold',
@@ -375,40 +383,40 @@ const styles = StyleSheet.create({
     },
 
     grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 12 },
-    gridCard: { width: '48%', backgroundColor: '#FFFFFF', borderRadius: 20, padding: 14, ...shadow },
-    gridTitle: { fontFamily: 'Quicksand-Bold', fontSize: 14, lineHeight: 19, color: NAVY, marginBottom: 4 },
+    gridCard: { width: '48%', backgroundColor: p.dark ? p.card : '#FFFFFF', borderRadius: 20, padding: 14, ...shadowOf(p) },
+    gridTitle: { fontFamily: 'Quicksand-Bold', fontSize: 14, lineHeight: 19, color: p.dark ? p.text : NAVY, marginBottom: 4 },
 
     checkRow: { flexDirection: 'row', alignItems: 'flex-start' },
     checkRowSpaced: { marginTop: 12 },
 
     legacyRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12 },
-    legacyDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#E5E5E5' },
+    legacyDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.dark ? p.line : '#E5E5E5' },
     legacyDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: ORANGE, marginRight: 12 },
 
     closing: {
         marginTop: 16,
-        backgroundColor: '#FFFFFF',
+        backgroundColor: p.dark ? p.card : '#FFFFFF',
         borderRadius: 24,
         paddingVertical: 24,
         paddingHorizontal: 20,
         alignItems: 'center',
-        ...shadow,
+        ...shadowOf(p),
     },
     closingLine: {
         fontFamily: 'Quicksand-SemiBold',
         fontSize: 16,
         lineHeight: 26,
-        color: NAVY,
+        color: p.dark ? p.text : NAVY,
         textAlign: 'center',
     },
     closingDivider: { width: 40, height: 3, borderRadius: 2, backgroundColor: ORANGE, marginVertical: 16 },
     signature: { fontFamily: 'Quicksand-Bold', fontSize: 15, color: LOGO_ORANGE, textAlign: 'center' },
-    signatureSub: { fontFamily: 'Quicksand-Medium', fontSize: 13, color: GREY, textAlign: 'center', marginTop: 4 },
+    signatureSub: { fontFamily: 'Quicksand-Medium', fontSize: 13, color: p.dark ? p.muted : GREY, textAlign: 'center', marginTop: 4 },
 
     footer: {
         fontFamily: 'Quicksand-Medium',
         fontSize: 12,
-        color: GREY,
+        color: p.dark ? p.muted : GREY,
         textAlign: 'center',
         marginTop: 32,
     },

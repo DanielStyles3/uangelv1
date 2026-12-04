@@ -15,6 +15,7 @@ import { formatNaira } from "@/lib/format";
 import { fadeIn, riseIn } from "@/lib/motion";
 import useFetch from "@/lib/useFetch";
 import useAuthStore from "@/store/auth.store";
+import { Palette, useTheme, useThemedStyles } from "@/lib/theme";
 
 import { notify } from "@/lib/notice";
 type IconName = keyof typeof Ionicons.glyphMap;
@@ -35,7 +36,9 @@ const STEPS: { icon: IconName; title: string; text: string }[] = [
 ];
 
 /** The three steps, joined by a thin line. */
-const HowItWorks = ({ rate }: { rate: string }) => (
+const HowItWorks = ({ rate }: { rate: string }) => {
+    const styles = useThemedStyles(makeStyles);
+    return (
     <View style={styles.card}>
         <Text style={styles.eyebrow}>HOW IT WORKS</Text>
         <View>
@@ -58,19 +61,25 @@ const HowItWorks = ({ rate }: { rate: string }) => (
             })}
         </View>
     </View>
-);
+    );
+};
 
-const Stat = ({ icon, value, label, hint }: { icon: IconName; value: string; label: string; hint?: string }) => (
+const Stat = ({ icon, value, label, hint }: { icon: IconName; value: string; label: string; hint?: string }) => {
+    const styles = useThemedStyles(makeStyles);
+    return (
     <View style={styles.stat} accessible accessibilityLabel={`${label}: ${value}${hint ? `, ${hint}` : ""}`}>
         <View style={styles.statIcon}><Ionicons name={icon} size={18} color={ORANGE} /></View>
         <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{value}</Text>
         <Text style={styles.statLabel}>{label}</Text>
         {hint ? <Text style={styles.statHint} numberOfLines={1}>{hint}</Text> : null}
     </View>
-);
+    );
+};
 
 /** Orange pill button with white text (the app's button style), with a press spring. */
-const PrimaryButton = ({ title, icon, loading, onPress }: { title: string; icon?: ReactNode; loading?: boolean; onPress: () => void }) => (
+const PrimaryButton = ({ title, icon, loading, onPress }: { title: string; icon?: ReactNode; loading?: boolean; onPress: () => void }) => {
+    const styles = useThemedStyles(makeStyles);
+    return (
     <ScalePress style={[styles.primary, loading && { opacity: 0.75 }]} onPress={onPress} disabled={loading} accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ busy: !!loading }}>
         {loading ? <ActivityIndicator color="#fff" /> : (
             <>
@@ -79,11 +88,19 @@ const PrimaryButton = ({ title, icon, loading, onPress }: { title: string; icon?
             </>
         )}
     </ScalePress>
-);
+    );
+};
 
 /** Invite & earn: get your code, share it, and see how it's going. */
 export default function Invite() {
     const insets = useSafeAreaInsets();
+    const styles = useThemedStyles(makeStyles);
+    const p = useTheme();
+    // Light keeps the original colours; dark uses the palette's.
+    const ink = p.dark ? p.text : NAVY;
+    const okGreen = p.dark ? p.green : "#15803D";
+    const warn = p.dark ? "#F5C04A" : "#B45309";
+    const danger = p.dark ? p.danger : "#B91C1C";
     const { isAuthenticated } = useAuthStore();
     const { data: summary, loading, refetch } = useFetch({ fn: getAffiliateSummary, skip: !isAuthenticated, key: "me:affiliate-summary" });
     const [joining, setJoining] = useState(false);
@@ -176,8 +193,8 @@ export default function Invite() {
                             <Text style={styles.heroText}>People who join with it earn you up to {rate} on their orders.</Text>
 
                             <ScalePress style={styles.copyBtn} wrapStyle={{ alignSelf: "stretch" }} onPress={() => copy("code")} accessibilityRole="button" accessibilityLabel={copied === "code" ? "Code copied" : "Copy code"}>
-                                <Ionicons name={copied === "code" ? "checkmark-circle" : "copy-outline"} size={18} color={copied === "code" ? "#15803D" : NAVY} />
-                                <Text style={[styles.copyText, copied === "code" && { color: "#15803D" }]}>{copied === "code" ? "Copied" : "Copy code"}</Text>
+                                <Ionicons name={copied === "code" ? "checkmark-circle" : "copy-outline"} size={18} color={copied === "code" ? okGreen : ink} />
+                                <Text style={[styles.copyText, copied === "code" && { color: okGreen }]}>{copied === "code" ? "Copied" : "Copy code"}</Text>
                             </ScalePress>
 
                             <TouchableOpacity style={styles.link} onPress={() => copy("link")} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel={copied === "link" ? "Link copied" : "Copy your invite link"}>
@@ -189,8 +206,8 @@ export default function Invite() {
 
                         {summary?.status === "blocked" && (
                             <Animated.View entering={fadeIn()} style={[styles.note, styles.noteRed]}>
-                                <Ionicons name="alert-circle" size={18} color="#B91C1C" />
-                                <Text style={[styles.noteText, { color: "#B91C1C" }]}>Your invite code is on hold. Please contact us on WhatsApp so we can help.</Text>
+                                <Ionicons name="alert-circle" size={18} color={danger} />
+                                <Text style={[styles.noteText, { color: danger }]}>Your invite code is on hold. Please contact us on WhatsApp so we can help.</Text>
                             </Animated.View>
                         )}
 
@@ -201,7 +218,7 @@ export default function Invite() {
                                 <Text style={styles.whatsappText} numberOfLines={1}>Share on WhatsApp</Text>
                             </ScalePress>
                             <ScalePress style={styles.more} onPress={moreWays} accessibilityRole="button" accessibilityLabel="More ways to share">
-                                <Ionicons name="share-social-outline" size={18} color={NAVY} />
+                                <Ionicons name="share-social-outline" size={18} color={ink} />
                                 <Text style={styles.moreText}>More ways</Text>
                             </ScalePress>
                         </Animated.View>
@@ -218,7 +235,7 @@ export default function Invite() {
                         </Animated.View>
 
                         <Animated.View entering={riseIn(3)} style={styles.note}>
-                            <Ionicons name="information-circle" size={18} color="#B45309" />
+                            <Ionicons name="information-circle" size={18} color={warn} />
                             <Text style={styles.noteText}>Customers must sign up with your code before their first order.</Text>
                         </Animated.View>
 
@@ -247,7 +264,7 @@ export default function Invite() {
                         </Animated.View>
 
                         <Animated.View entering={riseIn(1)} style={styles.note}>
-                            <Ionicons name="refresh-circle" size={18} color="#B45309" />
+                            <Ionicons name="refresh-circle" size={18} color={warn} />
                             <Text style={styles.noteText}>Pull down to check for an update.</Text>
                         </Animated.View>
 
@@ -267,8 +284,8 @@ export default function Invite() {
 
                         {rejected && (
                             <Animated.View entering={fadeIn()} style={[styles.note, styles.noteRed]}>
-                                <Ionicons name="alert-circle" size={18} color="#B91C1C" />
-                                <Text style={[styles.noteText, { color: "#B91C1C" }]}>
+                                <Ionicons name="alert-circle" size={18} color={danger} />
+                                <Text style={[styles.noteText, { color: danger }]}>
                                     Your last application wasn’t approved.{summary?.review_note ? ` Reason: ${summary.review_note}` : ""} You can apply again below.
                                 </Text>
                             </Animated.View>
@@ -289,73 +306,80 @@ export default function Invite() {
     );
 }
 
-const styles = StyleSheet.create({
-    screen: { flex: 1, backgroundColor: BG },
+const makeStyles = (p: Palette) => {
+    // Light keeps the original colours; dark swaps in the palette.
+    const d = <T,>(dark: T, light: T) => (p.dark ? dark : light);
+    const ink = d(p.text, NAVY);
+    const grey = d(p.muted, GREY);
+    const white = d(p.card, "#fff");
+    return StyleSheet.create({
+    screen: { flex: 1, backgroundColor: d(p.bg, BG) },
     body: { paddingHorizontal: 20, paddingTop: 18, gap: 16 },
     stack: { gap: 16 },
 
-    hero: { backgroundColor: NAVY, borderRadius: 28, padding: 22, overflow: "hidden", alignItems: "center", gap: 8 },
+    hero: { backgroundColor: d(p.card, NAVY), borderRadius: 28, padding: 22, overflow: "hidden", alignItems: "center", gap: 8 },
     heroGlow: { position: "absolute", width: 220, height: 220, borderRadius: 110, backgroundColor: "rgba(253,101,42,0.28)", right: -70, top: -90 },
     heroGlowSmall: { position: "absolute", width: 140, height: 140, borderRadius: 70, backgroundColor: "rgba(253,101,42,0.12)", left: -50, bottom: -60 },
     heroEyebrow: { fontFamily: "Quicksand-Bold", fontSize: 11, letterSpacing: 1.6, color: "#FFB08A" },
     heroTitle: { fontFamily: "Quicksand-Bold", fontSize: 26, lineHeight: 32, color: "#fff", textAlign: "center" },
-    heroText: { fontFamily: "Quicksand-Medium", fontSize: 13.5, lineHeight: 19, color: "#C9CBD6", textAlign: "center", maxWidth: 280 },
+    heroText: { fontFamily: "Quicksand-Medium", fontSize: 13.5, lineHeight: 19, color: d(p.muted, "#C9CBD6"), textAlign: "center", maxWidth: 280 },
     giftTile: { width: 64, height: 64, borderRadius: 22, backgroundColor: ORANGE, alignItems: "center", justifyContent: "center", marginBottom: 6 },
     code: { fontFamily: "Quicksand-Bold", fontSize: 42, lineHeight: 52, letterSpacing: 6, color: "#fff", textAlign: "center", paddingLeft: 6 },
     copyBtn: {
         flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8,
-        height: 48, borderRadius: 999, backgroundColor: "#fff", marginTop: 8,
+        height: 48, borderRadius: 999, backgroundColor: d(p.field, "#fff"), marginTop: 8,
     },
-    copyText: { fontFamily: "Quicksand-Bold", fontSize: 15, color: NAVY },
+    copyText: { fontFamily: "Quicksand-Bold", fontSize: 15, color: ink },
     link: {
         flexDirection: "row", alignItems: "center", gap: 8, alignSelf: "stretch", height: 42, marginTop: 2,
         paddingHorizontal: 14, borderRadius: 999, backgroundColor: "rgba(255,255,255,0.08)",
     },
-    linkText: { flex: 1, fontFamily: "Quicksand-SemiBold", fontSize: 13, color: "#E6E7EE" },
+    linkText: { flex: 1, fontFamily: "Quicksand-SemiBold", fontSize: 13, color: d(p.text, "#E6E7EE") },
 
     shareRow: { flexDirection: "row", gap: 10 },
     whatsapp: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, height: 52, borderRadius: 999, backgroundColor: GREEN, paddingHorizontal: 14 },
     whatsappText: { fontFamily: "Quicksand-Bold", fontSize: 15, color: "#fff", flexShrink: 1 },
     more: {
         flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, height: 52, borderRadius: 999,
-        backgroundColor: "#fff", borderWidth: 1, borderColor: "#E4E4EA", paddingHorizontal: 16,
+        backgroundColor: white, borderWidth: 1, borderColor: d(p.line, "#E4E4EA"), paddingHorizontal: 16,
     },
-    moreText: { fontFamily: "Quicksand-Bold", fontSize: 14, color: NAVY },
+    moreText: { fontFamily: "Quicksand-Bold", fontSize: 14, color: ink },
 
     stats: { flexDirection: "row", gap: 12 },
     stat: {
-        flex: 1, backgroundColor: "#fff", borderRadius: 22, padding: 16, gap: 2,
-        shadowColor: NAVY, shadowOpacity: 0.06, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 2,
+        flex: 1, backgroundColor: white, borderRadius: 22, padding: 16, gap: 2,
+        shadowColor: d(p.shadow, NAVY), shadowOpacity: d(0.35, 0.06), shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: d(0, 2),
     },
-    statIcon: { width: 36, height: 36, borderRadius: 12, backgroundColor: "#FFF1EA", alignItems: "center", justifyContent: "center", marginBottom: 8 },
-    statValue: { fontFamily: "Quicksand-Bold", fontSize: 24, lineHeight: 30, color: NAVY },
-    statLabel: { fontFamily: "Quicksand-SemiBold", fontSize: 12.5, color: GREY },
-    statHint: { fontFamily: "Quicksand-Bold", fontSize: 11.5, color: "#C2410C", marginTop: 2 },
+    statIcon: { width: 36, height: 36, borderRadius: 12, backgroundColor: d(p.orangeSoft, "#FFF1EA"), alignItems: "center", justifyContent: "center", marginBottom: 8 },
+    statValue: { fontFamily: "Quicksand-Bold", fontSize: 24, lineHeight: 30, color: ink },
+    statLabel: { fontFamily: "Quicksand-SemiBold", fontSize: 12.5, color: grey },
+    statHint: { fontFamily: "Quicksand-Bold", fontSize: 11.5, color: d(p.orangeText, "#C2410C"), marginTop: 2 },
 
-    note: { flexDirection: "row", alignItems: "flex-start", gap: 10, backgroundColor: "#FFF7E6", borderRadius: 16, paddingHorizontal: 14, paddingVertical: 12 },
-    noteRed: { backgroundColor: "#FEF2F2" },
-    noteText: { flex: 1, fontFamily: "Quicksand-SemiBold", fontSize: 13, lineHeight: 18, color: "#92400E" },
+    note: { flexDirection: "row", alignItems: "flex-start", gap: 10, backgroundColor: d("rgba(245,192,74,0.12)", "#FFF7E6"), borderRadius: 16, paddingHorizontal: 14, paddingVertical: 12 },
+    noteRed: { backgroundColor: d(p.dangerSoft, "#FEF2F2") },
+    noteText: { flex: 1, fontFamily: "Quicksand-SemiBold", fontSize: 13, lineHeight: 18, color: d("#F5C04A", "#92400E") },
 
     card: {
-        backgroundColor: "#fff", borderRadius: 26, padding: 18, gap: 14,
-        shadowColor: NAVY, shadowOpacity: 0.07, shadowRadius: 18, shadowOffset: { width: 0, height: 8 }, elevation: 2,
+        backgroundColor: white, borderRadius: 26, padding: 18, gap: 14,
+        shadowColor: d(p.shadow, NAVY), shadowOpacity: d(0.35, 0.07), shadowRadius: 18, shadowOffset: { width: 0, height: 8 }, elevation: d(0, 2),
     },
-    eyebrow: { fontFamily: "Quicksand-Bold", fontSize: 11, letterSpacing: 1.4, color: GREY },
+    eyebrow: { fontFamily: "Quicksand-Bold", fontSize: 11, letterSpacing: 1.4, color: grey },
     appRow: { flexDirection: "row", alignItems: "center", gap: 14 },
-    appIcon: { width: 48, height: 48, borderRadius: 16, backgroundColor: NAVY, alignItems: "center", justifyContent: "center" },
-    appTitle: { flex: 1, fontFamily: "Quicksand-Bold", fontSize: 16, lineHeight: 21, color: NAVY },
-    appText: { fontFamily: "Quicksand-Medium", fontSize: 13.5, lineHeight: 19, color: GREY },
+    appIcon: { width: 48, height: 48, borderRadius: 16, backgroundColor: d(p.strong, NAVY), alignItems: "center", justifyContent: "center" },
+    appTitle: { flex: 1, fontFamily: "Quicksand-Bold", fontSize: 16, lineHeight: 21, color: ink },
+    appText: { fontFamily: "Quicksand-Medium", fontSize: 13.5, lineHeight: 19, color: grey },
 
     step: { flexDirection: "row", gap: 14 },
     stepRail: { alignItems: "center", width: 40 },
-    stepIcon: { width: 40, height: 40, borderRadius: 14, backgroundColor: "#FFF1EA", alignItems: "center", justifyContent: "center" },
+    stepIcon: { width: 40, height: 40, borderRadius: 14, backgroundColor: d(p.orangeSoft, "#FFF1EA"), alignItems: "center", justifyContent: "center" },
     stepIconOn: { backgroundColor: ORANGE },
-    stepLine: { flex: 1, width: 2, borderRadius: 1, backgroundColor: "#F3E3DA", marginVertical: 4 },
+    stepLine: { flex: 1, width: 2, borderRadius: 1, backgroundColor: d(p.line, "#F3E3DA"), marginVertical: 4 },
     stepBody: { flex: 1, paddingBottom: 18, paddingTop: 1, gap: 2 },
-    stepTitle: { fontFamily: "Quicksand-Bold", fontSize: 15, color: NAVY },
-    stepText: { fontFamily: "Quicksand-Medium", fontSize: 13, lineHeight: 18, color: GREY },
+    stepTitle: { fontFamily: "Quicksand-Bold", fontSize: 15, color: ink },
+    stepText: { fontFamily: "Quicksand-Medium", fontSize: 13, lineHeight: 18, color: grey },
 
     primary: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, height: 54, borderRadius: 999, backgroundColor: ORANGE },
     primaryText: { fontFamily: "Quicksand-Bold", fontSize: 16, color: "#fff" },
-    small: { fontFamily: "Quicksand-SemiBold", fontSize: 12.5, color: GREY, textAlign: "center" },
-});
+    small: { fontFamily: "Quicksand-SemiBold", fontSize: 12.5, color: grey, textAlign: "center" },
+    });
+};

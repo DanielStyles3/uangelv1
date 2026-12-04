@@ -7,12 +7,14 @@ import CustomHeader from "@/components/CustomHeader";
 import CustomButton from "@/components/CustomButton";
 import AuthInput from "@/components/AuthInput";
 import { updatePassword } from "@/lib/api";
+import { Palette, useThemedStyles } from "@/lib/theme";
 
 import { notify } from "@/lib/notice";
 export default function ChangePassword() {
     const [password, setPassword] = useState('');
     const [confirm, setConfirm] = useState('');
     const [isSaving, setIsSaving] = useState(false);
+    const styles = useThemedStyles(makeStyles);
 
     const save = async () => {
         if (password.length < 6) return notify('Password', 'Your new password must be at least 6 characters.');
@@ -55,8 +57,8 @@ export default function ChangePassword() {
     );
 }
 
-const styles = StyleSheet.create({
-    screen: { flex: 1, backgroundColor: '#fff' },
+const makeStyles = (p: Palette) => StyleSheet.create({
+    screen: { flex: 1, backgroundColor: p.dark ? p.bg : '#fff' },
     content: { padding: 20, paddingBottom: 40 },
-    intro: { fontFamily: 'Quicksand-Medium', fontSize: 14, color: '#878787', marginTop: -24, marginBottom: 24 },
+    intro: { fontFamily: 'Quicksand-Medium', fontSize: 14, color: p.dark ? p.muted : '#878787', marginTop: -24, marginBottom: 24 },
 });

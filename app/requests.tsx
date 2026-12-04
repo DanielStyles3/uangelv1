@@ -15,6 +15,7 @@ import { cancelServiceRequest, getCategories, getServiceRequests } from "@/lib/a
 import { formatNaira, formatNigerianPhone } from "@/lib/format";
 import { popIn, riseIn, settle } from "@/lib/motion";
 import { ServiceRequest, ServiceRequestStatus } from "@/type";
+import { Palette, useTheme, useThemedStyles } from "@/lib/theme";
 
 import { notify } from "@/lib/notice";
 import { datesLabel, durationLabel } from "@/components/EventCalendar";
@@ -38,6 +39,15 @@ const STATUS: Record<ServiceRequestStatus, { label: string; tint: string; fg: st
     confirmed: { label: "Confirmed",  tint: "#E9F8EF", fg: "#15803D", note: "You’re booked! We’ll be in touch before the day." },
     completed: { label: "Completed",  tint: "#F1F5F9", fg: "#334155", note: "Thank you for celebrating with U Angel Foods." },
     cancelled: { label: "Cancelled",  tint: "#FEF2F2", fg: "#B91C1C", note: "This request was cancelled." },
+};
+// Dark mode: the same statuses as a soft tint with lighter text.
+const STATUS_DARK: Record<ServiceRequestStatus, { tint: string; fg: string }> = {
+    new:       { tint: "rgba(245,192,74,0.14)",  fg: "#F5C04A" },
+    contacted: { tint: "rgba(127,168,255,0.14)", fg: "#9DBBFF" },
+    quoted:    { tint: "rgba(169,156,255,0.14)", fg: "#B8AEFF" },
+    confirmed: { tint: "rgba(91,214,154,0.14)",  fg: "#5BD69A" },
+    completed: { tint: "rgba(188,169,156,0.14)", fg: "#D6C7BC" },
+    cancelled: { tint: "rgba(255,138,128,0.14)", fg: "#FF8A80" },
 };
 const STEPS: ServiceRequestStatus[] = ["new", "contacted", "quoted", "confirmed"];
 
@@ -79,12 +89,15 @@ const call = () => {
     Linking.openURL(`tel:${telNumber(supportPhone())}`).catch(() => notify("Couldn’t start the call", `Please call us on ${supportPhone()}.`));
 };
 
-const Chip = ({ text }: { text: string }) => (
-    <View style={styles.chip}><Text style={styles.chipText} numberOfLines={1}>{text}</Text></View>
-);
+const Chip = ({ text }: { text: string }) => {
+    const styles = useThemedStyles(makeStyles);
+    return <View style={styles.chip}><Text style={styles.chipText} numberOfLines={1}>{text}</Text></View>;
+};
 
 /** Received → Contacted → Quote sent → Confirmed. */
 const Tracker = ({ status }: { status: ServiceRequestStatus }) => {
+    const styles = useThemedStyles(makeStyles);
+    const p = useTheme();
     const finished = status === "completed";
     const reached = finished ? STEPS.length - 1 : STEPS.indexOf(status);
     return (
@@ -101,7 +114,7 @@ const Tracker = ({ status }: { status: ServiceRequestStatus }) => {
                             </View>
                             <View style={[styles.trackLine, i === STEPS.length - 1 && styles.trackLineHidden, i < reached && styles.trackLineOn]} />
                         </View>
-                        <Text style={[styles.trackLabel, done && { color: INK }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>{STATUS[s].label}</Text>
+                        <Text style={[styles.trackLabel, done && { color: p.dark ? p.text : INK }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>{STATUS[s].label}</Text>
                     </View>
                 );
             })}
@@ -110,9 +123,12 @@ const Tracker = ({ status }: { status: ServiceRequestStatus }) => {
 };
 
 const RequestCard = ({ request, index, onCancelled }: { request: ServiceRequest; index: number; onCancelled: () => void }) => {
+    const styles = useThemedStyles(makeStyles);
+    const p = useTheme();
     const [isCancelling, setIsCancelling] = useState(false);
     const [open, setOpen] = useState(false);
-    const s = STATUS[request.status] ?? STATUS.new;
+    const s = { ...(STATUS[request.status] ?? STATUS.new), ...(p.dark ? STATUS_DARK[request.status] ?? STATUS_DARK.new : null) };
+    const grey = p.dark ? p.muted : GREY;
     const date = eventDate(request.event_date);
     const past = PAST.has(request.status);
     const when = past ? "" : countdown(request.event_date);
@@ -144,8 +160,8 @@ const RequestCard = ({ request, index, onCancelled }: { request: ServiceRequest;
             {/* Date tile, service, title, status */}
             <View style={styles.top}>
                 <View style={[styles.dateTile, past && styles.dateTilePast]} accessible accessibilityLabel={date.toDateString()}>
-                    <Text style={[styles.dateMonth, past && { color: GREY }]}>{date.toLocaleDateString("en-NG", { month: "short" }).toUpperCase()}</Text>
-                    <Text style={[styles.dateDay, past && { color: GREY }]}>{date.getDate()}</Text>
+                    <Text style={[styles.dateMonth, past && { color: grey }]}>{date.toLocaleDateString("en-NG", { month: "short" }).toUpperCase()}</Text>
+                    <Text style={[styles.dateDay, past && { color: grey }]}>{date.getDate()}</Text>
                     <Text style={styles.dateWeek}>{date.toLocaleDateString("en-NG", { weekday: "short" })}</Text>
                 </View>
                 <View style={styles.headText}>
@@ -200,7 +216,7 @@ const RequestCard = ({ request, index, onCancelled }: { request: ServiceRequest;
                 accessibilityState={{ expanded: open }}
             >
                 <Text style={styles.toggleText}>{open ? "Hide details" : "More details"}</Text>
-                <Ionicons name={open ? "chevron-up" : "chevron-down"} size={16} color={RUST} />
+                <Ionicons name={open ? "chevron-up" : "chevron-down"} size={16} color={p.dark ? p.orangeText : RUST} />
             </TouchableOpacity>
 
             {open && (
@@ -241,7 +257,7 @@ const RequestCard = ({ request, index, onCancelled }: { request: ServiceRequest;
                         <Text style={styles.waText}>WhatsApp us</Text>
                     </ScalePress>
                     <ScalePress style={styles.callBtn} onPress={call} accessibilityRole="button" accessibilityLabel="Call U Angel Foods">
-                        <Ionicons name="call-outline" size={18} color={INK} />
+                        <Ionicons name="call-outline" size={18} color={p.dark ? p.text : INK} />
                     </ScalePress>
                 </View>
             )}
@@ -250,7 +266,7 @@ const RequestCard = ({ request, index, onCancelled }: { request: ServiceRequest;
                 <Text style={styles.sent} numberOfLines={1}>Ref {reference(request)} · Sent {shortDate(request.created_at)}</Text>
                 {CANCELLABLE.has(request.status) && (
                     <TouchableOpacity onPress={confirmCancel} disabled={isCancelling} hitSlop={10} accessibilityRole="button" accessibilityLabel="Cancel this request">
-                        {isCancelling ? <ActivityIndicator size="small" color="#B91C1C" /> : <Text style={styles.cancel}>Cancel</Text>}
+                        {isCancelling ? <ActivityIndicator size="small" color={p.dark ? p.danger : "#B91C1C"} /> : <Text style={styles.cancel}>Cancel</Text>}
                     </TouchableOpacity>
                 )}
             </View>
@@ -260,6 +276,7 @@ const RequestCard = ({ request, index, onCancelled }: { request: ServiceRequest;
 
 /** Active | Past, with a white pill that slides under the chosen tab. */
 const TabSwitch = ({ tab, counts, onChange }: { tab: Tab; counts: Record<Tab, number>; onChange: (tab: Tab) => void }) => {
+    const styles = useThemedStyles(makeStyles);
     const reduceMotion = useReducedMotion();
     const [width, setWidth] = useState(0);
     const x = useSharedValue(tab === "active" ? 0 : 1);
@@ -293,6 +310,8 @@ const TabSwitch = ({ tab, counts, onChange }: { tab: Tab; counts: Record<Tab, nu
 
 /** The customer's catering / event requests: Active and Past tabs, rich status cards. */
 export default function Requests() {
+    const styles = useThemedStyles(makeStyles);
+    const p = useTheme();
     const insets = useSafeAreaInsets();
     const { data: requests, loading, refetch } = useFetch({ fn: getServiceRequests, key: "me:requests" });
     const { data: categories } = useFetch({ fn: getCategories, key: "shop:categories", initial: snapMainCategories });
@@ -350,7 +369,7 @@ export default function Requests() {
                 ListEmptyComponent={
                     loading && !requests ? undefined : (
                         <Animated.View key={emptyPast ? "past" : "none"} entering={riseIn(0)} style={styles.empty}>
-                            <View style={styles.emptyIcon}><Ionicons name={emptyPast ? "time-outline" : "sparkles"} size={34} color={ORANGE} /></View>
+                            <View style={styles.emptyIcon}><Ionicons name={emptyPast ? "time-outline" : "sparkles"} size={34} color={p.dark ? p.orangeText : ORANGE} /></View>
                             <Text style={styles.emptyTitle}>
                                 {emptyPast ? "No past requests" : total > 0 ? "No active requests" : "Planning something special?"}
                             </Text>
@@ -379,40 +398,49 @@ export default function Requests() {
     );
 }
 
-const styles = StyleSheet.create({
-    screen: { flex: 1, backgroundColor: BG },
+const makeStyles = (p: Palette) => {
+    // Light keeps the original colours; dark swaps in the palette.
+    const d = <T,>(dark: T, light: T) => (p.dark ? dark : light);
+    const ink = d(p.text, INK);
+    const grey = d(p.muted, GREY);
+    const rust = d(p.orangeText, RUST);
+    const bg = d(p.bg, BG);
+    const panel = d(p.field, BG);
+    const line = d(p.line, "#E4E4EA");
+    return StyleSheet.create({
+    screen: { flex: 1, backgroundColor: bg },
     list: { paddingHorizontal: 20, paddingTop: 18, gap: 16 },
     header: { gap: 14 },
 
-    tabs: { flexDirection: "row", backgroundColor: "#E8E8EE", borderRadius: 999, padding: TAB_PAD },
+    tabs: { flexDirection: "row", backgroundColor: d(p.field, "#E8E8EE"), borderRadius: 999, padding: TAB_PAD },
     tabPill: {
-        position: "absolute", top: TAB_PAD, left: TAB_PAD, height: 40, borderRadius: 999, backgroundColor: "#fff",
-        shadowColor: INK, shadowOpacity: 0.08, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 2,
+        position: "absolute", top: TAB_PAD, left: TAB_PAD, height: 40, borderRadius: 999, backgroundColor: d(p.card, "#fff"),
+        shadowColor: d(p.shadow, INK), shadowOpacity: 0.08, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: d(0, 2),
     },
     tab: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, height: 40, borderRadius: 999 },
-    tabText: { fontFamily: "Quicksand-Bold", fontSize: 14, color: GREY },
-    tabTextOn: { color: INK },
-    tabCount: { minWidth: 20, height: 20, paddingHorizontal: 6, borderRadius: 10, backgroundColor: "#D6D6DE", alignItems: "center", justifyContent: "center" },
+    tabText: { fontFamily: "Quicksand-Bold", fontSize: 14, color: grey },
+    tabTextOn: { color: ink },
+    tabCount: { minWidth: 20, height: 20, paddingHorizontal: 6, borderRadius: 10, backgroundColor: d(p.line, "#D6D6DE"), alignItems: "center", justifyContent: "center" },
     tabCountOn: { backgroundColor: ORANGE },
-    tabCountText: { fontFamily: "Quicksand-Bold", fontSize: 11, color: GREY },
+    tabCountText: { fontFamily: "Quicksand-Bold", fontSize: 11, color: grey },
 
     card: {
-        backgroundColor: "#fff", borderRadius: 26, padding: 16, gap: 14,
-        shadowColor: INK, shadowOpacity: 0.07, shadowRadius: 18, shadowOffset: { width: 0, height: 8 }, elevation: 3,
+        backgroundColor: d(p.card, "#fff"), borderRadius: 26, padding: 16, gap: 14,
+        shadowColor: d(p.shadow, INK), shadowOpacity: d(0.35, 0.07), shadowRadius: 18, shadowOffset: { width: 0, height: 8 }, elevation: d(0, 3),
     },
     top: { flexDirection: "row", alignItems: "center", gap: 14 },
-    dateTile: { width: 64, paddingVertical: 8, borderRadius: 18, backgroundColor: "#FFF1EA", alignItems: "center" },
-    dateTilePast: { backgroundColor: "#EEF0F4" },
-    dateMonth: { fontFamily: "Quicksand-Bold", fontSize: 11, letterSpacing: 1, color: RUST },
-    dateDay: { fontFamily: "Quicksand-Bold", fontSize: 26, lineHeight: 30, color: INK },
-    dateWeek: { fontFamily: "Quicksand-SemiBold", fontSize: 11, color: GREY },
+    dateTile: { width: 64, paddingVertical: 8, borderRadius: 18, backgroundColor: d(p.orangeSoft, "#FFF1EA"), alignItems: "center" },
+    dateTilePast: { backgroundColor: d(p.field, "#EEF0F4") },
+    dateMonth: { fontFamily: "Quicksand-Bold", fontSize: 11, letterSpacing: 1, color: rust },
+    dateDay: { fontFamily: "Quicksand-Bold", fontSize: 26, lineHeight: 30, color: ink },
+    dateWeek: { fontFamily: "Quicksand-SemiBold", fontSize: 11, color: grey },
     headText: { flex: 1, minWidth: 0, gap: 4 },
-    service: { fontFamily: "Quicksand-Bold", fontSize: 11.5, letterSpacing: 0.4, color: GREY, textTransform: "uppercase" },
-    title: { fontFamily: "Quicksand-Bold", fontSize: 18, lineHeight: 23, color: INK },
+    service: { fontFamily: "Quicksand-Bold", fontSize: 11.5, letterSpacing: 0.4, color: grey, textTransform: "uppercase" },
+    title: { fontFamily: "Quicksand-Bold", fontSize: 18, lineHeight: 23, color: ink },
     metaRow: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" },
     badge: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: 999 },
     badgeText: { fontFamily: "Quicksand-Bold", fontSize: 11.5 },
-    countdown: { fontFamily: "Quicksand-Bold", fontSize: 12, color: RUST },
+    countdown: { fontFamily: "Quicksand-Bold", fontSize: 12, color: rust },
 
     note: { borderRadius: 14, paddingHorizontal: 12, paddingVertical: 10 },
     noteText: { fontFamily: "Quicksand-SemiBold", fontSize: 13, lineHeight: 18 },
@@ -420,47 +448,48 @@ const styles = StyleSheet.create({
     tracker: { flexDirection: "row" },
     trackStep: { flex: 1, alignItems: "center", gap: 6 },
     trackRow: { flexDirection: "row", alignItems: "center", alignSelf: "stretch" },
-    trackLine: { flex: 1, height: 3, backgroundColor: "#E4E4EA" },
+    trackLine: { flex: 1, height: 3, backgroundColor: line },
     trackLineOn: { backgroundColor: ORANGE },
     trackLineHidden: { opacity: 0 },
-    trackDot: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: "#D0D0D8", backgroundColor: "#fff", alignItems: "center", justifyContent: "center" },
+    trackDot: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: d(p.faint, "#D0D0D8"), backgroundColor: d(p.card, "#fff"), alignItems: "center", justifyContent: "center" },
     trackDotOn: { backgroundColor: ORANGE, borderColor: ORANGE },
-    trackDotCurrent: { backgroundColor: "#fff", borderColor: ORANGE, borderWidth: 5 },
-    trackLabel: { fontFamily: "Quicksand-Bold", fontSize: 10.5, color: GREY },
+    trackDotCurrent: { backgroundColor: d(p.card, "#fff"), borderColor: ORANGE, borderWidth: 5 },
+    trackLabel: { fontFamily: "Quicksand-Bold", fontSize: 10.5, color: grey },
 
-    quote: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, backgroundColor: INK, borderRadius: 18, paddingHorizontal: 16, paddingVertical: 12 },
+    // Stays a dark block in both modes (lifted a little on dark so it still stands out from the card).
+    quote: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, backgroundColor: d("#3A2A22", INK), borderRadius: 18, paddingHorizontal: 16, paddingVertical: 12 },
     quoteLabel: { fontFamily: "Quicksand-Bold", fontSize: 10.5, letterSpacing: 1, color: "#FFB08A" },
     quoteValue: { fontFamily: "Quicksand-Bold", fontSize: 22, color: "#fff", marginTop: 1 },
-    quoteBudget: { fontFamily: "Quicksand-SemiBold", fontSize: 12, color: "#C9CBD6" },
+    quoteBudget: { fontFamily: "Quicksand-SemiBold", fontSize: 12, color: d(p.muted, "#C9CBD6") },
 
     chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-    chip: { paddingHorizontal: 11, paddingVertical: 7, borderRadius: 999, backgroundColor: BG, maxWidth: "100%" },
-    chipText: { fontFamily: "Quicksand-Bold", fontSize: 12.5, color: INK },
-    location: { fontFamily: "Quicksand-SemiBold", fontSize: 13.5, lineHeight: 19, color: "#4B4B55" },
+    chip: { paddingHorizontal: 11, paddingVertical: 7, borderRadius: 999, backgroundColor: panel, maxWidth: "100%" },
+    chipText: { fontFamily: "Quicksand-Bold", fontSize: 12.5, color: ink },
+    location: { fontFamily: "Quicksand-SemiBold", fontSize: 13.5, lineHeight: 19, color: d(p.muted, "#4B4B55") },
 
     toggle: { flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start" },
-    toggleText: { fontFamily: "Quicksand-Bold", fontSize: 13, color: RUST },
-    details: { gap: 14, backgroundColor: BG, borderRadius: 18, padding: 14 },
+    toggleText: { fontFamily: "Quicksand-Bold", fontSize: 13, color: rust },
+    details: { gap: 14, backgroundColor: panel, borderRadius: 18, padding: 14 },
     detailRow: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", gap: 12 },
-    detailValue: { flex: 1, fontFamily: "Quicksand-Bold", fontSize: 13, color: INK, textAlign: "right" },
-    detailText: { fontFamily: "Quicksand-Medium", fontSize: 13.5, lineHeight: 19, color: "#4B4B55" },
-    smallLabel: { fontFamily: "Quicksand-Bold", fontSize: 10.5, letterSpacing: 1, color: GREY },
-    needChip: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, backgroundColor: "#fff", borderWidth: 1, borderColor: "#E4E4EA" },
-    needText: { fontFamily: "Quicksand-Bold", fontSize: 12, color: INK },
+    detailValue: { flex: 1, fontFamily: "Quicksand-Bold", fontSize: 13, color: ink, textAlign: "right" },
+    detailText: { fontFamily: "Quicksand-Medium", fontSize: 13.5, lineHeight: 19, color: d(p.muted, "#4B4B55") },
+    smallLabel: { fontFamily: "Quicksand-Bold", fontSize: 10.5, letterSpacing: 1, color: grey },
+    needChip: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, backgroundColor: d(p.card, "#fff"), borderWidth: 1, borderColor: line },
+    needText: { fontFamily: "Quicksand-Bold", fontSize: 12, color: ink },
 
     actions: { flexDirection: "row", gap: 10 },
     waBtn: { height: 46, borderRadius: 999, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 8, backgroundColor: "#166534" },
     waText: { fontFamily: "Quicksand-Bold", fontSize: 14.5, color: "#fff" },
-    callBtn: { width: 46, height: 46, borderRadius: 23, alignItems: "center", justifyContent: "center", backgroundColor: BG, borderWidth: 1, borderColor: "#E4E4EA" },
+    callBtn: { width: 46, height: 46, borderRadius: 23, alignItems: "center", justifyContent: "center", backgroundColor: panel, borderWidth: 1, borderColor: line },
 
-    footer: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, borderTopWidth: 1, borderTopColor: "#F0F0F3", paddingTop: 12 },
-    sent: { flex: 1, fontFamily: "Quicksand-SemiBold", fontSize: 11.5, color: GREY },
-    cancel: { fontFamily: "Quicksand-Bold", fontSize: 13, color: "#B91C1C" },
+    footer: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, borderTopWidth: 1, borderTopColor: d(p.line, "#F0F0F3"), paddingTop: 12 },
+    sent: { flex: 1, fontFamily: "Quicksand-SemiBold", fontSize: 11.5, color: grey },
+    cancel: { fontFamily: "Quicksand-Bold", fontSize: 13, color: d(p.danger, "#B91C1C") },
 
     empty: { alignItems: "center", gap: 10, marginTop: 40, paddingHorizontal: 12 },
-    emptyIcon: { width: 84, height: 84, borderRadius: 28, backgroundColor: "#FFF1EA", alignItems: "center", justifyContent: "center", marginBottom: 6 },
-    emptyTitle: { fontFamily: "Quicksand-Bold", fontSize: 19, color: INK, textAlign: "center" },
-    emptyText: { fontFamily: "Quicksand-Medium", fontSize: 14, lineHeight: 21, color: GREY, textAlign: "center" },
+    emptyIcon: { width: 84, height: 84, borderRadius: 28, backgroundColor: d(p.orangeSoft, "#FFF1EA"), alignItems: "center", justifyContent: "center", marginBottom: 6 },
+    emptyTitle: { fontFamily: "Quicksand-Bold", fontSize: 19, color: ink, textAlign: "center" },
+    emptyText: { fontFamily: "Quicksand-Medium", fontSize: 14, lineHeight: 21, color: grey, textAlign: "center" },
 
     fabWrap: { position: "absolute", left: 0, right: 0, bottom: 0, alignItems: "center", pointerEvents: "box-none" },
     fab: {
@@ -468,4 +497,5 @@ const styles = StyleSheet.create({
         shadowColor: ORANGE, shadowOpacity: 0.4, shadowRadius: 14, shadowOffset: { width: 0, height: 8 }, elevation: 8,
     },
     fabText: { fontFamily: "Quicksand-Bold", fontSize: 15, color: "#fff" },
-});
+    });
+};

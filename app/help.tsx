@@ -14,6 +14,7 @@ import { Ionicons } from "@expo/vector-icons";
 
 import CustomHeader from "@/components/CustomHeader";
 import { AppConfig, telNumber, useAppConfig, whatsappNumber } from "@/lib/appConfig";
+import { Palette, useTheme, useThemedStyles } from "@/lib/theme";
 
 const ORANGE = '#FD652A';
 const NAVY = '#181C2E';
@@ -79,6 +80,8 @@ const contactsFrom = (c: AppConfig['contact']): Contact[] => [
 
 const FaqItem =({ q, a, open, onToggle }: { q: string; a: string; open: boolean; onToggle: () => void }) => {
     const rotation = useSharedValue(open ? 180 : 0);
+    const p = useTheme();
+    const styles = useThemedStyles(makeStyles);
 
     useEffect(() => {
         rotation.value = withTiming(open ? 180 : 0, { duration: 220 });
@@ -99,7 +102,7 @@ const FaqItem =({ q, a, open, onToggle }: { q: string; a: string; open: boolean;
             >
                 <Text style={styles.question}>{q}</Text>
                 <Animated.View style={chevronStyle}>
-                    <Ionicons name="chevron-down" size={20} color={open ? ORANGE : NAVY} />
+                    <Ionicons name="chevron-down" size={20} color={open ? ORANGE : p.dark ? p.text : NAVY} />
                 </Animated.View>
             </TouchableOpacity>
             {open && (
@@ -116,6 +119,8 @@ const Help = () => {
     const cfg = useAppConfig();
     const FAQS = cfg.faq.length ? cfg.faq : DEFAULT_FAQS;
     const CONTACTS = contactsFrom(cfg.contact);
+    const p = useTheme();
+    const styles = useThemedStyles(makeStyles);
 
     return (
         <SafeAreaView style={styles.safe} edges={['top']}>
@@ -159,8 +164,8 @@ const Help = () => {
                                 accessibilityRole="link"
                                 accessibilityLabel={`${c.label}: ${c.value}`}
                             >
-                                <View style={[styles.contactIcon, { backgroundColor: c.tint }]}>
-                                    <Ionicons name={c.icon} size={20} color={c.color} />
+                                <View style={[styles.contactIcon, { backgroundColor: p.dark ? p.field : c.tint }]}>
+                                    <Ionicons name={c.icon} size={20} color={p.dark && c.color === NAVY ? p.text : c.color} />
                                 </View>
                                 <View style={styles.flex}>
                                     <Text style={styles.contactLabel}>{c.label}</Text>
@@ -184,19 +189,22 @@ const shadow = {
     elevation: 2,
 };
 
-const styles = StyleSheet.create({
-    safe: { flex: 1, backgroundColor: BG },
+/** Light keeps the soft navy shadow; dark relies on the lifted card colour. */
+const shadowOf = (p: Palette) => (p.dark ? { ...shadow, shadowColor: '#000', shadowOpacity: 0.3, elevation: 0 } : shadow);
+
+const makeStyles = (p: Palette) => StyleSheet.create({
+    safe: { flex: 1, backgroundColor: p.dark ? p.bg : BG },
     content: { padding: 20, paddingBottom: 40 },
     flex: { flex: 1 },
 
     intro: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: '#FFFFFF',
+        backgroundColor: p.dark ? p.card : '#FFFFFF',
         borderRadius: 20,
         padding: 16,
         marginTop: 8,
-        ...shadow,
+        ...shadowOf(p),
     },
     introIcon: {
         width: 46,
@@ -207,45 +215,45 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
         marginRight: 14,
     },
-    introTitle: { fontFamily: 'Quicksand-Bold', fontSize: 17, color: NAVY },
-    introText: { fontFamily: 'Quicksand-Regular', fontSize: 14, color: GREY, marginTop: 2 },
+    introTitle: { fontFamily: 'Quicksand-Bold', fontSize: 17, color: p.dark ? p.text : NAVY },
+    introText: { fontFamily: 'Quicksand-Regular', fontSize: 14, color: p.dark ? p.muted : GREY, marginTop: 2 },
 
     list: { marginTop: 20, gap: 12 },
     item: {
-        backgroundColor: '#FFFFFF',
+        backgroundColor: p.dark ? p.card : '#FFFFFF',
         borderRadius: 20,
         paddingHorizontal: 18,
         borderWidth: 1,
         borderColor: 'transparent',
         overflow: 'hidden',
-        ...shadow,
+        ...shadowOf(p),
     },
     itemOpen: { borderColor: 'rgba(254,140,0,0.35)' },
     itemHeader: { flexDirection: 'row', alignItems: 'center', paddingVertical: 16, gap: 12 },
-    question: { flex: 1, fontFamily: 'Quicksand-SemiBold', fontSize: 15, lineHeight: 21, color: NAVY },
+    question: { flex: 1, fontFamily: 'Quicksand-SemiBold', fontSize: 15, lineHeight: 21, color: p.dark ? p.text : NAVY },
     answer: {
         fontFamily: 'Quicksand-Regular',
         fontSize: 14,
         lineHeight: 22,
-        color: GREY,
+        color: p.dark ? p.muted : GREY,
         paddingBottom: 16,
     },
 
     contact: {
         marginTop: 24,
-        backgroundColor: '#FFFFFF',
+        backgroundColor: p.dark ? p.card : '#FFFFFF',
         borderRadius: 24,
         padding: 22,
         alignItems: 'center',
-        ...shadow,
+        ...shadowOf(p),
     },
-    contactTitle: { fontFamily: 'Quicksand-Bold', fontSize: 17, color: NAVY, marginTop: 8 },
-    contactText: { fontFamily: 'Quicksand-Regular', fontSize: 14, color: GREY, marginTop: 4, textAlign: 'center' },
+    contactTitle: { fontFamily: 'Quicksand-Bold', fontSize: 17, color: p.dark ? p.text : NAVY, marginTop: 8 },
+    contactText: { fontFamily: 'Quicksand-Regular', fontSize: 14, color: p.dark ? p.muted : GREY, marginTop: 4, textAlign: 'center' },
     contactGrid: { alignSelf: 'stretch', gap: 10, marginTop: 16 },
-    contactBtn: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 16, backgroundColor: BG },
+    contactBtn: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 16, backgroundColor: p.dark ? p.bg : BG },
     contactIcon: { width: 40, height: 40, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
-    contactLabel: { fontFamily: 'Quicksand-Bold', fontSize: 14.5, color: NAVY },
-    contactValue: { fontFamily: 'Quicksand-Medium', fontSize: 13, color: GREY, marginTop: 1 },
+    contactLabel: { fontFamily: 'Quicksand-Bold', fontSize: 14.5, color: p.dark ? p.text : NAVY },
+    contactValue: { fontFamily: 'Quicksand-Medium', fontSize: 13, color: p.dark ? p.muted : GREY, marginTop: 1 },
 });
 
 export default Help;

@@ -17,6 +17,7 @@ import { openPayment } from "@/lib/payments";
 import { extraLabel, formatDateTime, formatNaira, formatNigerianPhone } from "@/lib/format";
 import { useCartStore } from "@/store/cart.store";
 import { Order, OrderStatus } from "@/type";
+import { Palette, shadowFor, useTheme, useThemedStyles } from "@/lib/theme";
 
 import { notify } from "@/lib/notice";
 type IconName = keyof typeof Ionicons.glyphMap;
@@ -32,6 +33,17 @@ const STATUS: Record<OrderStatus, { title: string; body: string; icon: IconName;
     cancelled:        { title: 'Order cancelled', body: 'This order was cancelled.', icon: 'close-circle', color: '#B91C1C', tint: '#FDECEC' },
 };
 
+// Dark mode: lighter status colours (for the title) on a tinted hero; the icon circle keeps a deeper tone.
+const STATUS_DARK: Record<OrderStatus, { text: string; tint: string }> = {
+    awaiting_payment: { text: '#FF925F', tint: 'rgba(255,146,95,0.12)' },
+    pending:          { text: '#F5C04A', tint: 'rgba(245,192,74,0.12)' },
+    confirmed:        { text: '#7FA8FF', tint: 'rgba(127,168,255,0.12)' },
+    preparing:        { text: '#FF925F', tint: 'rgba(255,146,95,0.12)' },
+    on_the_way:       { text: '#A99CFF', tint: 'rgba(169,156,255,0.12)' },
+    delivered:        { text: '#5BD69A', tint: 'rgba(91,214,154,0.12)' },
+    cancelled:        { text: '#FF8A80', tint: 'rgba(255,138,128,0.12)' },
+};
+
 const STEPS: { key: OrderStatus; label: string; icon: IconName }[] = [
     { key: 'pending',    label: 'Received',   icon: 'receipt-outline' },
     { key: 'confirmed',  label: 'Confirmed',  icon: 'checkmark-done-outline' },
@@ -44,6 +56,7 @@ const ACTIVE: OrderStatus[] = ['pending', 'confirmed', 'preparing', 'on_the_way'
 
 /** Pulsing ring behind the hero icon while the order is in progress. */
 const PulseIcon = ({ icon, color, active }: { icon: IconName; color: string; active: boolean }) => {
+    const styles = useThemedStyles(makeStyles);
     const pulse = useSharedValue(0);
     useEffect(() => {
         pulse.value = active
@@ -64,6 +77,8 @@ const PulseIcon = ({ icon, color, active }: { icon: IconName; color: string; act
 
 /** Horizontal 5-step tracker with an animated progress fill. */
 const Tracker = ({ order }: { order: Order }) => {
+    const styles = useThemedStyles(makeStyles);
+    const p = useTheme();
     const current = Math.max(0, STEPS.findIndex((s) => s.key === order.status));
     const [width, setWidth] = useState(0);
     const fill = useSharedValue(0);
@@ -86,7 +101,7 @@ const Tracker = ({ order }: { order: Order }) => {
                         return (
                             <View key={step.key} style={styles.step}>
                                 <View style={[styles.stepDot, done && styles.stepDotDone, isCurrent && styles.stepDotCurrent]}>
-                                    <Ionicons name={step.icon} size={16} color={done ? '#fff' : '#B8B8C0'} />
+                                    <Ionicons name={step.icon} size={16} color={done ? '#fff' : p.dark ? p.faint : '#B8B8C0'} />
                                 </View>
                                 <Text style={[styles.stepLabel, done && styles.stepLabelDone]} numberOfLines={1}>{step.label}</Text>
                             </View>
@@ -101,14 +116,23 @@ const Tracker = ({ order }: { order: Order }) => {
     );
 };
 
-const Row = ({ label, value, bold, valueColor }: { label: string; value: string; bold?: boolean; valueColor?: string }) => (
+const Row = ({ label, value, bold, valueColor }: { label: string; value: string; bold?: boolean; valueColor?: string }) => {
+    const styles = useThemedStyles(makeStyles);
+    return (
     <View style={styles.row}>
         <Text style={bold ? styles.rowLabelBold : styles.rowLabel}>{label}</Text>
         <Text style={[bold ? styles.rowValueBold : styles.rowValue, valueColor ? { color: valueColor } : null]}>{value}</Text>
     </View>
-);
+    );
+};
 
 export default function OrderDetails() {
+    const styles = useThemedStyles(makeStyles);
+    const p = useTheme();
+    // Light keeps the original colours; dark uses the palette's readable ones.
+    const okColor = p.dark ? p.green : '#2F9B65';
+    const dueColor = p.dark ? p.orangeText : '#C2410C';
+    const accent = p.dark ? p.orangeText : '#FD652A';
     const { id, placed, payment } = useLocalSearchParams<{ id: string; placed?: string; payment?: string }>();
     const insets = useSafeAreaInsets();
     // Opens instantly with the copy from My orders, then refreshes.
@@ -150,7 +174,7 @@ export default function OrderDetails() {
     if (!order) {
         return (
             <SafeAreaView style={[styles.screen, styles.center, { padding: 24, gap: 14 }]}>
-                <Ionicons name="receipt-outline" size={44} color="#C4C4CC" />
+                <Ionicons name="receipt-outline" size={44} color={p.dark ? p.faint : "#C4C4CC"} />
                 <Text style={styles.cardTitle}>Order not found</Text>
                 <TouchableOpacity style={styles.primaryBtn} onPress={() => router.replace('/orders')}>
                     <Text style={styles.primaryBtnText}>Back to my orders</Text>
@@ -160,6 +184,7 @@ export default function OrderDetails() {
     }
 
     const status = STATUS[order.status] ?? STATUS.pending;
+    const statusDark = p.dark ? (STATUS_DARK[order.status] ?? STATUS_DARK.pending) : null;
     const isPaid = order.payment_status === 'paid';
     const awaitingPayment = order.status === 'awaiting_payment' && !isPaid;
     const inProgress = ACTIVE.includes(order.status);
@@ -282,10 +307,10 @@ export default function OrderDetails() {
                 )}
 
                 {/* Status hero */}
-                <Animated.View entering={FadeInDown.delay(60)} style={[styles.hero, { backgroundColor: status.tint, borderColor: `${status.color}33` }]}>
+                <Animated.View entering={FadeInDown.delay(60)} style={[styles.hero, { backgroundColor: statusDark ? statusDark.tint : status.tint, borderColor: `${status.color}33` }]}>
                     <PulseIcon icon={status.icon} color={status.color} active={inProgress} />
                     <View style={{ flex: 1 }}>
-                        <Text style={[styles.heroTitle, { color: status.color }]}>
+                        <Text style={[styles.heroTitle, { color: statusDark ? statusDark.text : status.color }]}>
                             {awaitingPayment && payment === 'pending' ? 'Payment processing' : status.title}
                         </Text>
                         <Text style={styles.heroBody}>
@@ -304,7 +329,7 @@ export default function OrderDetails() {
                             <Text style={styles.primaryBtnText}>Pay {formatNaira(onlineAmount)}{isPod ? ' delivery' : ''} now</Text>
                         </TouchableOpacity>
                         <TouchableOpacity style={styles.ghostBtn} onPress={confirmCancel} disabled={isCancelling} activeOpacity={0.7}>
-                            {isCancelling ? <ActivityIndicator color="#F14141" /> : <Text style={styles.ghostBtnText}>Cancel order</Text>}
+                            {isCancelling ? <ActivityIndicator color={p.dark ? p.danger : "#F14141"} /> : <Text style={styles.ghostBtnText}>Cancel order</Text>}
                         </TouchableOpacity>
                     </Animated.View>
                 )}
@@ -343,7 +368,7 @@ export default function OrderDetails() {
                     <View style={styles.cardHead}>
                         <Text style={styles.cardTitle}>Payment</Text>
                         <TouchableOpacity onPress={shareReceipt} style={styles.shareBtn} hitSlop={8}>
-                            <Ionicons name="share-outline" size={16} color="#FD652A" />
+                            <Ionicons name="share-outline" size={16} color={accent} />
                             <Text style={styles.shareText}>Share receipt</Text>
                         </TouchableOpacity>
                     </View>
@@ -354,7 +379,7 @@ export default function OrderDetails() {
                             value={formatNaira(order.delivery_fee)}
                         />
                         {order.delivery_plan === 'split' && (
-                            <Text style={{ fontFamily: 'Quicksand-SemiBold', fontSize: 12.5, color: '#5B5B66', lineHeight: 18 }}>
+                            <Text style={styles.splitNote}>
                                 Your other items come first; groceries and Local Market items arrive the next day.
                             </Text>
                         )}
@@ -366,14 +391,14 @@ export default function OrderDetails() {
                                 <Row
                                     label={balanceCollected ? 'Paid to the rider' : 'Pay the rider on delivery'}
                                     value={formatNaira(balanceDue)}
-                                    valueColor={balanceCollected ? '#2F9B65' : '#C2410C'}
+                                    valueColor={balanceCollected ? okColor : dueColor}
                                 />
                             </>
                         )}
                     </View>
-                    <View style={[styles.payPill, { backgroundColor: isPaid ? '#E9F7EF' : '#FFF1E6' }]}>
-                        <Ionicons name={isPaid ? 'shield-checkmark' : 'time-outline'} size={16} color={isPaid ? '#2F9B65' : '#C2410C'} />
-                        <Text style={[styles.payPillText, { color: isPaid ? '#2F9B65' : '#C2410C' }]}>
+                    <View style={[styles.payPill, { backgroundColor: isPaid ? (p.dark ? p.greenSoft : '#E9F7EF') : (p.dark ? p.orangeSoft : '#FFF1E6') }]}>
+                        <Ionicons name={isPaid ? 'shield-checkmark' : 'time-outline'} size={16} color={isPaid ? okColor : dueColor} />
+                        <Text style={[styles.payPillText, { color: isPaid ? okColor : dueColor }]}>
                             {isPod
                                 ? (isPaid
                                     ? `Paid online ${formatNaira(onlineAmount)} · ${balanceCollected ? `Paid ${formatNaira(balanceDue)} on delivery` : `Pay ${formatNaira(balanceDue)} to the rider on delivery`}`
@@ -391,19 +416,19 @@ export default function OrderDetails() {
                 <Animated.View entering={FadeInDown.delay(320)} style={styles.card}>
                     <Text style={[styles.cardTitle, { marginBottom: 12 }]}>Delivery details</Text>
                     <View style={styles.infoRow}>
-                        <View style={styles.infoIcon}><Ionicons name="location" size={18} color="#FD652A" /></View>
+                        <View style={styles.infoIcon}><Ionicons name="location" size={18} color={accent} /></View>
                         <View style={{ flex: 1 }}>
                             <Text style={styles.infoMain}>{order.delivery_address}</Text>
                             <Text style={styles.infoSub}>{order.city}, {order.state}</Text>
                         </View>
                     </View>
                     <View style={styles.infoRow}>
-                        <View style={styles.infoIcon}><Ionicons name="call" size={18} color="#FD652A" /></View>
+                        <View style={styles.infoIcon}><Ionicons name="call" size={18} color={accent} /></View>
                         <Text style={[styles.infoMain, { flex: 1 }]}>{formatNigerianPhone(order.phone)}</Text>
                     </View>
                     {order.note ? (
                         <View style={styles.infoRow}>
-                            <View style={styles.infoIcon}><Ionicons name="chatbubble-ellipses" size={18} color="#FD652A" /></View>
+                            <View style={styles.infoIcon}><Ionicons name="chatbubble-ellipses" size={18} color={accent} /></View>
                             <Text style={[styles.infoSub, { flex: 1 }]}>{order.note}</Text>
                         </View>
                     ) : null}
@@ -418,7 +443,7 @@ export default function OrderDetails() {
                         </TouchableOpacity>
                     )}
                     <TouchableOpacity style={[styles.helpBtn, { flex: 1 }]} onPress={() => router.push('/help')} activeOpacity={0.8}>
-                        <Ionicons name="help-buoy-outline" size={18} color="#181C2E" />
+                        <Ionicons name="help-buoy-outline" size={18} color={p.dark ? p.text : "#181C2E"} />
                         <Text style={styles.helpText}>Get help</Text>
                     </TouchableOpacity>
                 </Animated.View>
@@ -427,25 +452,32 @@ export default function OrderDetails() {
     );
 }
 
-const shadow = {
+const lightShadow = {
     shadowColor: '#181C2E', shadowOpacity: 0.06, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 2,
 };
 
-const styles = StyleSheet.create({
-    screen: { flex: 1, backgroundColor: '#F7F7F9' },
+const makeStyles = (p: Palette) => {
+    // Light keeps the original colours; dark swaps in the palette.
+    const d = <T,>(dark: T, light: T) => (p.dark ? dark : light);
+    const shadow = p.dark ? shadowFor(p) : lightShadow;
+    const ink = d(p.text, '#181C2E');
+    const grey = d(p.muted, '#878787');
+    const orange = d(p.orangeText, '#FD652A');
+    return StyleSheet.create({
+    screen: { flex: 1, backgroundColor: d(p.bg, '#F7F7F9') },
     center: { alignItems: 'center', justifyContent: 'center' },
     content: { padding: 20, paddingBottom: 40, gap: 16 },
 
-    inviteCard: { backgroundColor: '#fff', borderRadius: 24, borderWidth: 1.5, borderStyle: 'dashed', borderColor: '#FDBA9B', padding: 16, gap: 12 },
+    inviteCard: { backgroundColor: d(p.card, '#fff'), borderRadius: 24, borderWidth: 1.5, borderStyle: 'dashed', borderColor: d('rgba(255,107,44,0.45)', '#FDBA9B'), padding: 16, gap: 12 },
     inviteTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
     inviteIcon: { width: 48, height: 48, borderRadius: 16, backgroundColor: '#FD652A', alignItems: 'center', justifyContent: 'center' },
-    inviteTitle: { fontFamily: 'Quicksand-Bold', fontSize: 16, color: '#181C2E' },
-    inviteBody: { fontFamily: 'Quicksand-SemiBold', fontSize: 13, lineHeight: 18, color: '#5B5B66' },
+    inviteTitle: { fontFamily: 'Quicksand-Bold', fontSize: 16, color: ink },
+    inviteBody: { fontFamily: 'Quicksand-SemiBold', fontSize: 13, lineHeight: 18, color: d(p.muted, '#5B5B66') },
     inviteBtns: { flexDirection: 'row', gap: 10 },
-    inviteGo: { flex: 1, height: 46, borderRadius: 999, backgroundColor: '#181C2E', alignItems: 'center', justifyContent: 'center' },
-    inviteGoText: { fontFamily: 'Quicksand-Bold', fontSize: 14, color: '#fff' },
-    inviteSkip: { height: 46, paddingHorizontal: 18, borderRadius: 999, backgroundColor: '#F3F3F6', alignItems: 'center', justifyContent: 'center' },
-    inviteSkipText: { fontFamily: 'Quicksand-Bold', fontSize: 14, color: '#181C2E' },
+    inviteGo: { flex: 1, height: 46, borderRadius: 999, backgroundColor: d(p.strong, '#181C2E'), alignItems: 'center', justifyContent: 'center' },
+    inviteGoText: { fontFamily: 'Quicksand-Bold', fontSize: 14, color: d(p.onStrong, '#fff') },
+    inviteSkip: { height: 46, paddingHorizontal: 18, borderRadius: 999, backgroundColor: d(p.field, '#F3F3F6'), alignItems: 'center', justifyContent: 'center' },
+    inviteSkipText: { fontFamily: 'Quicksand-Bold', fontSize: 14, color: ink },
     successBanner: {
         flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: 22,
         backgroundColor: '#2F9B65', marginTop: -20,
@@ -459,50 +491,51 @@ const styles = StyleSheet.create({
     heroRing: { position: 'absolute', width: 60, height: 60, borderRadius: 30 },
     heroIcon: { width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center' },
     heroTitle: { fontFamily: 'Quicksand-Bold', fontSize: 19 },
-    heroBody: { fontFamily: 'Quicksand-Medium', fontSize: 13.5, color: '#4B4B55', marginTop: 3, lineHeight: 19 },
-    heroMeta: { fontFamily: 'Quicksand-SemiBold', fontSize: 12, color: '#878787', marginTop: 6 },
+    heroBody: { fontFamily: 'Quicksand-Medium', fontSize: 13.5, color: d(p.muted, '#4B4B55'), marginTop: 3, lineHeight: 19 },
+    heroMeta: { fontFamily: 'Quicksand-SemiBold', fontSize: 12, color: d(p.faint, '#878787'), marginTop: 6 },
 
-    card: { backgroundColor: '#fff', borderRadius: 22, padding: 18, ...shadow },
+    card: { backgroundColor: d(p.card, '#fff'), borderRadius: 22, padding: 18, ...shadow },
     cardHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
-    cardTitle: { fontFamily: 'Quicksand-Bold', fontSize: 17, color: '#181C2E' },
-    cardMeta: { fontFamily: 'Quicksand-SemiBold', fontSize: 13, color: '#878787' },
+    cardTitle: { fontFamily: 'Quicksand-Bold', fontSize: 17, color: ink },
+    cardMeta: { fontFamily: 'Quicksand-SemiBold', fontSize: 13, color: grey },
 
     trackWrap: { marginTop: 18, paddingHorizontal: 18 },
-    trackLine: { position: 'absolute', top: 17, left: 18, right: 18, height: 4, borderRadius: 2, backgroundColor: '#EDEDF1' },
+    trackLine: { position: 'absolute', top: 17, left: 18, right: 18, height: 4, borderRadius: 2, backgroundColor: d(p.line, '#EDEDF1') },
     trackFill: { position: 'absolute', top: 17, left: 18, height: 4, borderRadius: 2, backgroundColor: '#FD652A' },
     trackSteps: { flexDirection: 'row', justifyContent: 'space-between', marginHorizontal: -18 },
     step: { width: 64, alignItems: 'center', gap: 6 },
-    stepDot: { width: 38, height: 38, borderRadius: 19, backgroundColor: '#F3F3F6', alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: '#fff' },
+    stepDot: { width: 38, height: 38, borderRadius: 19, backgroundColor: d(p.field, '#F3F3F6'), alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: d(p.card, '#fff') },
     stepDotDone: { backgroundColor: '#FD652A' },
-    stepDotCurrent: { borderColor: '#FFE2BF', transform: [{ scale: 1.12 }] },
-    stepLabel: { fontFamily: 'Quicksand-SemiBold', fontSize: 11, color: '#A3A3AD' },
-    stepLabelDone: { color: '#181C2E', fontFamily: 'Quicksand-Bold' },
-    trackNote: { fontFamily: 'Quicksand-Medium', fontSize: 12, color: '#878787', marginTop: 14, textAlign: 'center' },
+    stepDotCurrent: { borderColor: d('rgba(255,107,44,0.35)', '#FFE2BF'), transform: [{ scale: 1.12 }] },
+    stepLabel: { fontFamily: 'Quicksand-SemiBold', fontSize: 11, color: d(p.faint, '#A3A3AD') },
+    stepLabelDone: { color: ink, fontFamily: 'Quicksand-Bold' },
+    trackNote: { fontFamily: 'Quicksand-Medium', fontSize: 12, color: grey, marginTop: 14, textAlign: 'center' },
 
     itemRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
-    divider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#ECECF0' },
-    itemThumb: { width: 58, height: 58, borderRadius: 16, overflow: 'hidden', backgroundColor: '#FFF3E6' },
-    itemName: { fontFamily: 'Quicksand-Bold', fontSize: 14.5, color: '#181C2E' },
-    itemExtras: { fontFamily: 'Quicksand-Medium', fontSize: 12, color: '#878787', marginTop: 2 },
-    itemQty: { fontFamily: 'Quicksand-SemiBold', fontSize: 12.5, color: '#878787', marginTop: 4 },
-    itemTotal: { fontFamily: 'Quicksand-Bold', fontSize: 15, color: '#181C2E' },
+    divider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: d(p.line, '#ECECF0') },
+    itemThumb: { width: 58, height: 58, borderRadius: 16, overflow: 'hidden', backgroundColor: d(p.skeleton, '#FFF3E6') },
+    itemName: { fontFamily: 'Quicksand-Bold', fontSize: 14.5, color: ink },
+    itemExtras: { fontFamily: 'Quicksand-Medium', fontSize: 12, color: grey, marginTop: 2 },
+    itemQty: { fontFamily: 'Quicksand-SemiBold', fontSize: 12.5, color: grey, marginTop: 4 },
+    itemTotal: { fontFamily: 'Quicksand-Bold', fontSize: 15, color: ink },
 
     row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-    rowLabel: { fontFamily: 'Quicksand-Medium', fontSize: 14, color: '#878787' },
-    rowValue: { fontFamily: 'Quicksand-Bold', fontSize: 14, color: '#181C2E' },
-    rowLabelBold: { fontFamily: 'Quicksand-Bold', fontSize: 16, color: '#181C2E' },
-    rowValueBold: { fontFamily: 'Quicksand-Bold', fontSize: 20, color: '#FD652A' },
-    dashed: { borderTopWidth: 1, borderStyle: 'dashed', borderColor: '#DCDCE2', marginVertical: 2 },
+    rowLabel: { fontFamily: 'Quicksand-Medium', fontSize: 14, color: grey },
+    rowValue: { fontFamily: 'Quicksand-Bold', fontSize: 14, color: ink },
+    rowLabelBold: { fontFamily: 'Quicksand-Bold', fontSize: 16, color: ink },
+    rowValueBold: { fontFamily: 'Quicksand-Bold', fontSize: 20, color: orange },
+    dashed: { borderTopWidth: 1, borderStyle: 'dashed', borderColor: d(p.line, '#DCDCE2'), marginVertical: 2 },
     shareBtn: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-    shareText: { fontFamily: 'Quicksand-Bold', fontSize: 13, color: '#FD652A' },
+    shareText: { fontFamily: 'Quicksand-Bold', fontSize: 13, color: orange },
+    splitNote: { fontFamily: 'Quicksand-SemiBold', fontSize: 12.5, color: d(p.muted, '#5B5B66'), lineHeight: 18 },
     payPill: { flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, marginTop: 16 },
     payPillText: { fontFamily: 'Quicksand-Bold', fontSize: 12.5, flexShrink: 1 },
-    ref: { fontFamily: 'Quicksand-Medium', fontSize: 11.5, color: '#A3A3AD', marginTop: 8 },
+    ref: { fontFamily: 'Quicksand-Medium', fontSize: 11.5, color: d(p.faint, '#A3A3AD'), marginTop: 8 },
 
     infoRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 12 },
-    infoIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: '#FFF3E6', alignItems: 'center', justifyContent: 'center' },
-    infoMain: { fontFamily: 'Quicksand-Bold', fontSize: 14, color: '#181C2E' },
-    infoSub: { fontFamily: 'Quicksand-Medium', fontSize: 13, color: '#878787', marginTop: 1 },
+    infoIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: d(p.orangeSoft, '#FFF3E6'), alignItems: 'center', justifyContent: 'center' },
+    infoMain: { fontFamily: 'Quicksand-Bold', fontSize: 14, color: ink },
+    infoSub: { fontFamily: 'Quicksand-Medium', fontSize: 13, color: grey, marginTop: 1 },
 
     actions: { flexDirection: 'row', gap: 12 },
     primaryBtn: {
@@ -510,8 +543,9 @@ const styles = StyleSheet.create({
         shadowColor: '#FD652A', shadowOpacity: 0.3, shadowRadius: 10, shadowOffset: { width: 0, height: 5 }, elevation: 3,
     },
     primaryBtnText: { fontFamily: 'Quicksand-Bold', fontSize: 16, color: '#fff' },
-    ghostBtn: { height: 50, borderRadius: 999, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: '#F1414155', backgroundColor: '#FDECEC' },
-    ghostBtnText: { fontFamily: 'Quicksand-Bold', fontSize: 15, color: '#F14141' },
-    helpBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 54, borderRadius: 999, backgroundColor: '#fff', borderWidth: 1.5, borderColor: '#E4E4EA' },
-    helpText: { fontFamily: 'Quicksand-Bold', fontSize: 15, color: '#181C2E' },
-});
+    ghostBtn: { height: 50, borderRadius: 999, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: d('rgba(255,138,128,0.35)', '#F1414155'), backgroundColor: d(p.dangerSoft, '#FDECEC') },
+    ghostBtnText: { fontFamily: 'Quicksand-Bold', fontSize: 15, color: d(p.danger, '#F14141') },
+    helpBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 54, borderRadius: 999, backgroundColor: d(p.card, '#fff'), borderWidth: 1.5, borderColor: d(p.line, '#E4E4EA') },
+    helpText: { fontFamily: 'Quicksand-Bold', fontSize: 15, color: ink },
+    });
+};

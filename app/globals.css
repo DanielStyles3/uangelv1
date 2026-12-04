@@ -18,7 +18,7 @@
 
 @layer components {
     .cart-btn {
-        @apply flex items-center justify-center size-10 rounded-full bg-dark-100;
+        @apply flex items-center justify-center size-10 rounded-full bg-dark-100 dark:bg-[#FF6B2C];
     }
 
     .cart-badge {
@@ -26,7 +26,7 @@
     }
 
     .cart-item {
-        @apply flex flex-row items-end justify-between mb-4 bg-white rounded-xl p-3 shadow-md shadow-dark-100/10;
+        @apply flex flex-row items-end justify-between mb-4 bg-white dark:bg-[#221A16] rounded-xl p-3 shadow-md shadow-dark-100/10;
     }
 
     .cart-item__image {
@@ -46,11 +46,11 @@
     }
 
     .label {
-        @apply text-base text-start w-full font-quicksand-medium text-gray-500 pl-2;
+        @apply text-base text-start w-full font-quicksand-medium text-gray-500 dark:text-[#BCA99C] pl-2;
     }
 
     .input {
-        @apply rounded-lg p-3 w-full text-base font-quicksand-semibold text-dark-100 border-b leading-5;
+        @apply rounded-lg p-3 w-full text-base font-quicksand-semibold text-dark-100 dark:text-[#FFF4EC] border-b dark:border-[#3A2E27] leading-5;
     }
 
     .filter {
@@ -58,7 +58,7 @@
     }
 
     .menu-card {
-        @apply relative py-9 px-3.5 pt-24 flex items-center justify-end bg-white shadow-md shadow-black/10 rounded-3xl;
+        @apply relative py-9 px-3.5 pt-24 flex items-center justify-end bg-white dark:bg-[#221A16] shadow-md shadow-black/10 rounded-3xl;
     }
 
     .profile-field {
@@ -70,7 +70,7 @@
     }
 
     .searchbar {
-        @apply relative flex flex-row items-center justify-center w-full bg-white shadow-md shadow-black/10 rounded-full  font-quicksand-medium text-dark-100 gap-5;
+        @apply relative flex flex-row items-center justify-center w-full bg-white dark:bg-[#221A16] shadow-md shadow-black/10 rounded-full  font-quicksand-medium text-dark-100 dark:text-[#FFF4EC] gap-5;
     }
 
     .tab-icon {
@@ -86,11 +86,11 @@
     }
 
     .profile-avatar {
-        @apply relative size-28 border-white border-2 rounded-full;
+        @apply relative size-28 border-white dark:border-[#221A16] border-2 rounded-full;
     }
 
     .profile-edit {
-        @apply flex items-center justify-center absolute bottom-2 right-0 bg-primary border-2 border-white size-7 p-2 rounded-full;
+        @apply flex items-center justify-center absolute bottom-2 right-0 bg-primary border-2 border-white dark:border-[#221A16] size-7 p-2 rounded-full;
     }
 
     .h1-bold {

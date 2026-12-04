@@ -20,7 +20,7 @@ const Search = () => {
     const { data: categories } = useFetch({ fn: getCategories, key: 'shop:categories', initial: snapMainCategories });
 
     return (
-        <SafeAreaView className="bg-white h-full">
+        <SafeAreaView className="bg-white dark:bg-[#14100E] h-full">
             <FlatList
                 data={data ?? []}
                 renderItem={({ item, index }) => {
@@ -42,7 +42,7 @@ const Search = () => {
                             <View className="flex-start">
                                 <Text className="small-bold uppercase text-primary">Search</Text>
                                 <View className="flex-start flex-row gap-x-1 mt-0.5">
-                                    <Text className="paragraph-semibold text-dark-100">Cakes, drinks, groceries & more</Text>
+                                    <Text className="paragraph-semibold text-dark-100 dark:text-[#FFF4EC]">Cakes, drinks, groceries & more</Text>
                                 </View>
                             </View>
 
@@ -54,7 +54,7 @@ const Search = () => {
                         <Filter categories={categories} />
                     </View>
                 )}
-                ListEmptyComponent={() => !loading && <Text className="paragraph-medium text-gray-200 text-center">No results</Text>}
+                ListEmptyComponent={() => !loading && <Text className="paragraph-medium text-gray-200 dark:text-[#BCA99C] text-center">No results</Text>}
             />
         </SafeAreaView>
     )

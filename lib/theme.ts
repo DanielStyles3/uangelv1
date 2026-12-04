@@ -1,6 +1,5 @@
-import { createContext, createElement, ReactNode, useCallback, useContext, useMemo } from "react";
-import { StatusBar, StyleSheet, useColorScheme } from "react-native";
-import { useFocusEffect } from "expo-router";
+import { createContext, createElement, ReactNode, useContext, useMemo } from "react";
+import { StyleSheet, useColorScheme } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
@@ -13,8 +12,8 @@ import { createJSONStorage, persist } from "zustand/middleware";
  * Dark: warm near-black taken from the logo's orange (not a cold grey), slightly lifted cards,
  * the same orange as the accent.
  *
- * Only the shopping screens go dark (they wrap themselves in <ThemeScope>); every other screen,
- * and any shared component used outside a scope, stays light.
+ * The whole app follows Profile → Look → Appearance (Auto follows the phone): the root layout
+ * wraps everything in <ThemeScope>.
  */
 
 export type Palette = {
@@ -149,7 +148,7 @@ export const useThemeMode = create<{ mode: ThemeMode; setMode: (m: ThemeMode) =>
     { name: "uangel-theme", storage: createJSONStorage(() => AsyncStorage) },
 ));
 
-/** The palette the shopping screens should use right now (the customer's choice, or the phone's setting). */
+/** The palette the app should use right now (the customer's choice, or the phone's setting). */
 export const useAppPalette = (): Palette => {
     const mode = useThemeMode((s) => s.mode);
     const system = useColorScheme();
@@ -157,22 +156,20 @@ export const useAppPalette = (): Palette => {
     return dark ? DARK : LIGHT;
 };
 
-/* ---------------- Scope: shopping screens provide it, shared components read it ---------------- */
+/* ---------------- Provider: the whole app follows the customer's choice ---------------- */
 
 const ThemeCtx = createContext<Palette>(LIGHT);
 
-/** Wrap a shopping screen: everything inside uses the customer's light/dark palette. */
+/**
+ * Gives everything inside the customer's light/dark palette. The root layout wraps the whole app in
+ * one; screens that also wrap themselves (Home, category…) simply get the same palette again.
+ */
 export function ThemeScope({ children }: { children: ReactNode }) {
     const p = useAppPalette();
-    // Light clock/battery icons on dark screens; back to dark icons when the customer leaves.
-    useFocusEffect(useCallback(() => {
-        StatusBar.setBarStyle(p.dark ? "light-content" : "dark-content", true);
-        return () => StatusBar.setBarStyle("dark-content", true);
-    }, [p.dark]));
     return createElement(ThemeCtx.Provider, { value: p }, children);
 }
 
-/** The palette of the surrounding screen (light outside a <ThemeScope>). */
+/** The palette of the surrounding screen. */
 export const useTheme = () => useContext(ThemeCtx);
 
 /**

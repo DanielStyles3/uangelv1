@@ -1,6 +1,8 @@
 import { ComponentRef, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
+import { Palette, useThemedStyles } from "@/lib/theme";
+
 const ORANGE = "#FD652A";
 const INK = "#181C2E";
 export const CODE_LEN = 6;
@@ -9,6 +11,7 @@ export const CODE_LEN = 6;
 export default function CodeBoxes({ value, onChange, label = "Code" }: { value: string; onChange: (v: string) => void; label?: string }) {
     const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
     const [focused, setFocused] = useState(false);
+    const styles = useThemedStyles(makeStyles);
 
     return (
         <Pressable onPress={() => inputRef.current?.focus()} accessibilityLabel={label}>
@@ -40,11 +43,11 @@ export default function CodeBoxes({ value, onChange, label = "Code" }: { value: 
     );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (p: Palette) => StyleSheet.create({
     codeRow: { flexDirection: "row", justifyContent: "space-between", gap: 8 },
-    codeBox: { flex: 1, height: 58, borderRadius: 16, backgroundColor: "#F5F5F7", borderWidth: 1.5, borderColor: "#E4E4EA", alignItems: "center", justifyContent: "center" },
-    codeBoxFilled: { backgroundColor: "#FFF4EE", borderColor: "#FDBA9B" },
-    codeBoxActive: { borderColor: ORANGE, borderWidth: 2, backgroundColor: "#fff" },
-    codeDigit: { fontFamily: "Quicksand-Bold", fontSize: 24, color: INK },
+    codeBox: { flex: 1, height: 58, borderRadius: 16, backgroundColor: p.dark ? p.card : "#F5F5F7", borderWidth: 1.5, borderColor: p.dark ? p.line : "#E4E4EA", alignItems: "center", justifyContent: "center" },
+    codeBoxFilled: p.dark ? { backgroundColor: p.orangeSoft, borderColor: "rgba(255,107,44,0.45)" } : { backgroundColor: "#FFF4EE", borderColor: "#FDBA9B" },
+    codeBoxActive: { borderColor: ORANGE, borderWidth: 2, backgroundColor: p.dark ? p.field : "#fff" },
+    codeDigit: { fontFamily: "Quicksand-Bold", fontSize: 24, color: p.dark ? p.text : INK },
     hiddenInput: { position: "absolute", width: 1, height: 1, opacity: 0 },
 });

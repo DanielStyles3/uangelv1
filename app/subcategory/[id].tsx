@@ -4,6 +4,7 @@ import { router, useLocalSearchParams } from "expo-router";
 
 import { pathTo } from "@/lib/catalog";
 import useCatalog from "@/lib/useCatalog";
+import { useTheme } from "@/lib/theme";
 
 /**
  * Old links to a subcategory (Home, breadcrumbs, promotions) now open the main category's
@@ -12,6 +13,7 @@ import useCatalog from "@/lib/useCatalog";
 export default function SubcategoryRedirect() {
     const { id } = useLocalSearchParams<{ id: string }>();
     const snap = useCatalog();
+    const p = useTheme();
 
     useEffect(() => {
         if (!snap || !id) return;
@@ -21,5 +23,5 @@ export default function SubcategoryRedirect() {
         else router.replace("/");
     }, [snap, id]);
 
-    return <View style={{ flex: 1, backgroundColor: "#fff" }} />;
+    return <View style={{ flex: 1, backgroundColor: p.dark ? p.bg : "#fff" }} />;
 }

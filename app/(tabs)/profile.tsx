@@ -12,7 +12,7 @@ import useFetch from "@/lib/useFetch";
 import {deleteAccount, getAffiliateSummary, getProfileStats} from "@/lib/api";
 import {formatNigerianPhone} from "@/lib/format";
 import ProfileInviteCard from "@/components/ProfileInviteCard";
-import {ThemeMode, useThemeMode} from "@/lib/theme";
+import {Palette, ThemeMode, useTheme, useThemedStyles, useThemeMode} from "@/lib/theme";
 
 import { notify } from "@/lib/notice";
 // The invite card is a nice-to-have: if it can't load, show the "Get my code" version quietly.
@@ -31,32 +31,41 @@ interface RowProps {
 }
 
 /** One settings-style row: tinted icon, label, optional detail line, count badge and chevron. */
-const Row = ({ icon, label, detail, badge, onPress, last, tint = '#FD652A' }: RowProps) => (
-    <TouchableOpacity style={[styles.row, !last && styles.rowDivider]} onPress={onPress} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel={label}>
-        <View style={[styles.rowIcon, { backgroundColor: `${tint}1A` }]}>
-            <Ionicons name={icon} size={20} color={tint} />
-        </View>
-        <View style={{ flex: 1 }}>
-            <Text style={styles.rowLabel}>{label}</Text>
-            {detail ? <Text style={styles.rowDetail} numberOfLines={1}>{detail}</Text> : null}
-        </View>
-        {badge ? (
-            <View style={styles.badge}><Text style={styles.badgeText}>{badge}</Text></View>
-        ) : null}
-        <Ionicons name="chevron-forward" size={18} color="#C4C4CC" />
-    </TouchableOpacity>
-);
+const Row = ({ icon, label, detail, badge, onPress, last, tint = '#FD652A' }: RowProps) => {
+    const p = useTheme();
+    const styles = useThemedStyles(makeStyles);
+    return (
+        <TouchableOpacity style={[styles.row, !last && styles.rowDivider]} onPress={onPress} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel={label}>
+            <View style={[styles.rowIcon, { backgroundColor: `${tint}1A` }]}>
+                <Ionicons name={icon} size={20} color={tint} />
+            </View>
+            <View style={{ flex: 1 }}>
+                <Text style={styles.rowLabel}>{label}</Text>
+                {detail ? <Text style={styles.rowDetail} numberOfLines={1}>{detail}</Text> : null}
+            </View>
+            {badge ? (
+                <View style={styles.badge}><Text style={styles.badgeText}>{badge}</Text></View>
+            ) : null}
+            <Ionicons name="chevron-forward" size={18} color={p.dark ? p.faint : "#C4C4CC"} />
+        </TouchableOpacity>
+    );
+};
 
-const Section = ({ title, children }: { title: string; children: React.ReactNode }) => (
-    <View style={styles.section}>
-        <Text style={styles.sectionTitle}>{title}</Text>
-        <View style={styles.card}>{children}</View>
-    </View>
-);
+const Section = ({ title, children }: { title: string; children: React.ReactNode }) => {
+    const styles = useThemedStyles(makeStyles);
+    return (
+        <View style={styles.section}>
+            <Text style={styles.sectionTitle}>{title}</Text>
+            <View style={styles.card}>{children}</View>
+        </View>
+    );
+};
 
-/** Light / Dark / Auto for the shopping screens (Home, categories, products, cart, checkout). */
+/** Light / Dark / Auto for the whole app. */
 const Appearance = () => {
     const { mode, setMode } = useThemeMode();
+    const p = useTheme();
+    const styles = useThemedStyles(makeStyles);
     const options: [ThemeMode, string, IconName][] = [['auto', 'Auto', 'phone-portrait-outline'], ['light', 'Light', 'sunny-outline'], ['dark', 'Dark', 'moon-outline']];
     return (
         <View style={{ paddingVertical: 12, gap: 10 }}>
@@ -64,17 +73,17 @@ const Appearance = () => {
                 <View style={[styles.rowIcon, { backgroundColor: '#FD652A1A' }]}><Ionicons name="contrast-outline" size={20} color="#FD652A" /></View>
                 <View style={{ flex: 1 }}>
                     <Text style={styles.rowLabel}>Appearance</Text>
-                    <Text style={styles.rowDetail}>{mode === 'auto' ? 'Follows your phone’s setting' : mode === 'dark' ? 'Dark shopping screens' : 'Light shopping screens'}</Text>
+                    <Text style={styles.rowDetail}>{mode === 'auto' ? 'Follows your phone’s setting' : mode === 'dark' ? 'Always dark' : 'Always light'}</Text>
                 </View>
             </View>
-            <View style={{ flexDirection: 'row', gap: 6, backgroundColor: '#F3EEEA', borderRadius: 16, padding: 4 }}>
+            <View style={{ flexDirection: 'row', gap: 6, backgroundColor: p.dark ? p.field : '#F3EEEA', borderRadius: 16, padding: 4 }}>
                 {options.map(([m, label, icon]) => {
                     const on = mode === m;
                     return (
                         <TouchableOpacity key={m} onPress={() => setMode(m)} accessibilityRole="radio" accessibilityState={{ checked: on }}
-                            style={{ flex: 1, height: 40, borderRadius: 12, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? '#fff' : 'transparent', elevation: on ? 2 : 0, shadowColor: '#181C2E', shadowOpacity: on ? 0.08 : 0, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } }}>
-                            <Ionicons name={icon} size={16} color={on ? '#FD652A' : '#878787'} />
-                            <Text style={{ fontFamily: 'Quicksand-Bold', fontSize: 13.5, color: on ? '#181C2E' : '#878787' }}>{label}</Text>
+                            style={{ flex: 1, height: 40, borderRadius: 12, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? (p.dark ? p.skeletonHi : '#fff') : 'transparent', elevation: on && !p.dark ? 2 : 0, shadowColor: p.dark ? p.shadow : '#181C2E', shadowOpacity: on ? (p.dark ? 0.3 : 0.08) : 0, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } }}>
+                            <Ionicons name={icon} size={16} color={on ? (p.dark ? p.orangeText : '#FD652A') : (p.dark ? p.muted : '#878787')} />
+                            <Text style={{ fontFamily: 'Quicksand-Bold', fontSize: 13.5, color: on ? p.text : (p.dark ? p.muted : '#878787') }}>{label}</Text>
                         </TouchableOpacity>
                     );
                 })}
@@ -85,6 +94,9 @@ const Appearance = () => {
 
 const Profile = () => {
     const insets = useSafeAreaInsets();
+    const p = useTheme();
+    const styles = useThemedStyles(makeStyles);
+    const red = p.dark ? p.danger : '#F14141';
     const { user, logout, setUser, setIsAuthenticated } = useAuthStore();
     // Signing out / deleting: empty the cart AND the saved carts, so the next person on this phone sees none of it.
     const clearCart = () => useCartStore.setState({ items: [], savedCarts: [] });
@@ -216,15 +228,15 @@ const Profile = () => {
                     <View style={styles.card}>
                         <TouchableOpacity style={styles.row} onPress={handleLogout} disabled={busy !== null} activeOpacity={0.7}>
                             <View style={[styles.rowIcon, { backgroundColor: '#F141411A' }]}>
-                                {busy === 'logout' ? <ActivityIndicator color="#F14141" /> : <Ionicons name="log-out-outline" size={20} color="#F14141" />}
+                                {busy === 'logout' ? <ActivityIndicator color={red} /> : <Ionicons name="log-out-outline" size={20} color={red} />}
                             </View>
-                            <Text style={[styles.rowLabel, { color: '#F14141', flex: 1 }]}>Log out</Text>
+                            <Text style={[styles.rowLabel, { color: red, flex: 1 }]}>Log out</Text>
                         </TouchableOpacity>
                     </View>
 
                     <TouchableOpacity style={styles.deleteBtn} onPress={handleDelete} disabled={busy !== null} accessibilityRole="button">
                         {busy === 'delete'
-                            ? <ActivityIndicator color="#878787" />
+                            ? <ActivityIndicator color={p.dark ? p.muted : "#878787"} />
                             : <Text style={styles.deleteText}>Delete account</Text>}
                     </TouchableOpacity>
                 </View>
@@ -235,9 +247,10 @@ const Profile = () => {
     )
 }
 
-const styles = StyleSheet.create({
-    screen: { flex: 1, backgroundColor: '#F7F7F9' },
-    loading: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#fff' },
+// Light values are kept exactly as they were; dark swaps in palette tokens.
+const makeStyles = (p: Palette) => StyleSheet.create({
+    screen: { flex: 1, backgroundColor: p.dark ? p.bg : '#F7F7F9' },
+    loading: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: p.dark ? p.bg : '#fff' },
 
     header: {
         backgroundColor: '#FD652A',
@@ -263,22 +276,22 @@ const styles = StyleSheet.create({
     editBtn: { width: 42, height: 42, borderRadius: 21, backgroundColor: 'rgba(255,255,255,0.22)', alignItems: 'center', justifyContent: 'center' },
 
     section: { marginHorizontal: 20, marginTop: 22 },
-    sectionTitle: { fontFamily: 'Quicksand-Bold', fontSize: 12, color: '#878787', letterSpacing: 1.2, textTransform: 'uppercase', marginBottom: 8, marginLeft: 4 },
+    sectionTitle: { fontFamily: 'Quicksand-Bold', fontSize: 12, color: p.dark ? p.muted : '#878787', letterSpacing: 1.2, textTransform: 'uppercase', marginBottom: 8, marginLeft: 4 },
     card: {
-        backgroundColor: '#fff', borderRadius: 22, paddingHorizontal: 14,
-        shadowColor: '#181C2E', shadowOpacity: 0.05, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 1,
+        backgroundColor: p.dark ? p.card : '#fff', borderRadius: 22, paddingHorizontal: 14,
+        shadowColor: p.dark ? p.shadow : '#181C2E', shadowOpacity: p.dark ? 0.3 : 0.05, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: p.dark ? 0 : 1,
     },
     row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 14 },
-    rowDivider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#ECECF0' },
+    rowDivider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.dark ? p.line : '#ECECF0' },
     rowIcon: { width: 40, height: 40, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
-    rowLabel: { fontFamily: 'Quicksand-Bold', fontSize: 15, color: '#181C2E' },
-    rowDetail: { fontFamily: 'Quicksand-Medium', fontSize: 12.5, color: '#878787', marginTop: 2 },
+    rowLabel: { fontFamily: 'Quicksand-Bold', fontSize: 15, color: p.dark ? p.text : '#181C2E' },
+    rowDetail: { fontFamily: 'Quicksand-Medium', fontSize: 12.5, color: p.dark ? p.muted : '#878787', marginTop: 2 },
     badge: { minWidth: 24, height: 24, paddingHorizontal: 7, borderRadius: 12, backgroundColor: '#FD652A', alignItems: 'center', justifyContent: 'center', marginRight: 4 },
     badgeText: { fontFamily: 'Quicksand-Bold', fontSize: 12, color: '#fff' },
 
     deleteBtn: { alignSelf: 'center', paddingVertical: 14, paddingHorizontal: 20, marginTop: 6 },
-    deleteText: { fontFamily: 'Quicksand-SemiBold', fontSize: 13, color: '#9A9AA3', textDecorationLine: 'underline' },
-    version: { fontFamily: 'Quicksand-Medium', fontSize: 12, color: '#B0B0B8', textAlign: 'center', marginTop: 4 },
+    deleteText: { fontFamily: 'Quicksand-SemiBold', fontSize: 13, color: p.dark ? p.faint : '#9A9AA3', textDecorationLine: 'underline' },
+    version: { fontFamily: 'Quicksand-Medium', fontSize: 12, color: p.dark ? p.faint : '#B0B0B8', textAlign: 'center', marginTop: 4 },
 });
 
 export default Profile

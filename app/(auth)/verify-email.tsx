@@ -9,6 +9,7 @@ import CodeBoxes, { CODE_LEN } from "@/components/CodeBoxes";
 import { resendSignupCode, verifySignupCode } from "@/lib/api";
 import { notify } from "@/lib/notice";
 import useAuthStore from "@/store/auth.store";
+import { Palette, useTheme, useThemedStyles } from "@/lib/theme";
 
 const INK = "#181C2E";
 const ORANGE = "#FD652A";
@@ -21,6 +22,8 @@ const RESEND_AFTER = 60;
 export default function VerifyEmail() {
     const { email = "" } = useLocalSearchParams<{ email: string }>();
     const { fetchAuthenticatedUser } = useAuthStore();
+    const p = useTheme();
+    const styles = useThemedStyles(makeStyles);
     const [code, setCode] = useState("");
     const [busy, setBusy] = useState(false);
     const [cooldown, setCooldown] = useState(RESEND_AFTER);
@@ -66,7 +69,7 @@ export default function VerifyEmail() {
             onBack={() => (router.canGoBack() ? router.back() : router.replace("/sign-up"))}
         >
             <Text style={styles.sentTo}>
-                We sent a 6-digit code to <Text style={{ color: INK, fontFamily: "Quicksand-Bold" }}>{email}</Text>. It may take a minute; check spam too.
+                We sent a 6-digit code to <Text style={{ color: p.dark ? p.text : INK, fontFamily: "Quicksand-Bold" }}>{email}</Text>. It may take a minute; check spam too.
             </Text>
 
             <CodeBoxes
@@ -83,7 +86,7 @@ export default function VerifyEmail() {
                     <Text style={styles.muted}>Wrong email?</Text>
                 </TouchableOpacity>
                 <TouchableOpacity onPress={resend} disabled={cooldown > 0 || busy} hitSlop={8}>
-                    <Text style={[styles.link, (cooldown > 0 || busy) && { color: "#A0A0AB" }]}>
+                    <Text style={[styles.link, (cooldown > 0 || busy) && { color: p.dark ? p.faint : "#A0A0AB" }]}>
                         {cooldown > 0 ? `Resend code in ${cooldown}s` : "Resend code"}
                     </Text>
                 </TouchableOpacity>
@@ -99,11 +102,11 @@ export default function VerifyEmail() {
     );
 }
 
-const styles = StyleSheet.create({
-    sentTo: { fontFamily: "Quicksand-SemiBold", fontSize: 14, lineHeight: 20, color: "#5B5B66" },
+const makeStyles = (p: Palette) => StyleSheet.create({
+    sentTo: { fontFamily: "Quicksand-SemiBold", fontSize: 14, lineHeight: 20, color: p.dark ? p.muted : "#5B5B66" },
     row: { flexDirection: "row", justifyContent: "space-between", marginTop: -6 },
-    link: { fontFamily: "Quicksand-Bold", fontSize: 14, color: "#C2410C" },
-    muted: { fontFamily: "Quicksand-Bold", fontSize: 14, color: "#5B5B66" },
-    tip: { flexDirection: "row", alignItems: "center", gap: 10, padding: 12, borderRadius: 14, backgroundColor: "#FFF1EA" },
-    tipText: { flex: 1, fontFamily: "Quicksand-SemiBold", fontSize: 12.5, color: "#9A3412" },
+    link: { fontFamily: "Quicksand-Bold", fontSize: 14, color: p.dark ? p.orangeText : "#C2410C" },
+    muted: { fontFamily: "Quicksand-Bold", fontSize: 14, color: p.dark ? p.muted : "#5B5B66" },
+    tip: { flexDirection: "row", alignItems: "center", gap: 10, padding: 12, borderRadius: 14, backgroundColor: p.dark ? p.orangeSoft : "#FFF1EA" },
+    tipText: { flex: 1, fontFamily: "Quicksand-SemiBold", fontSize: 12.5, color: p.dark ? p.orangeText : "#9A3412" },
 });

@@ -55,19 +55,19 @@ export default function ResetPassword() {
     };
 
     return (
-        <SafeAreaView className="flex-1 bg-white px-5 pt-10 gap-8">
-            <Text className="h1-bold text-dark-100">Reset password</Text>
+        <SafeAreaView className="flex-1 bg-white dark:bg-[#14100E] px-5 pt-10 gap-8">
+            <Text className="h1-bold text-dark-100 dark:text-[#FFF4EC]">Reset password</Text>
 
             {linkState === 'checking' && (
                 <View className="flex-row items-center gap-3">
                     <ActivityIndicator color="#FD652A" />
-                    <Text className="paragraph-medium text-gray-200">Checking your reset link…</Text>
+                    <Text className="paragraph-medium text-gray-200 dark:text-[#BCA99C]">Checking your reset link…</Text>
                 </View>
             )}
 
             {linkState === 'invalid' && (
                 <View className="gap-6">
-                    <Text className="paragraph-medium text-gray-200">
+                    <Text className="paragraph-medium text-gray-200 dark:text-[#BCA99C]">
                         {linkError || 'This reset link is invalid or has expired.'} Please request a new one.
                     </Text>
                     <CustomButton title="Get a reset code" onPress={() => router.replace('/forgot-password')} />

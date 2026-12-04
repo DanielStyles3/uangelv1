@@ -14,11 +14,13 @@ import { getAppConfig } from "@/lib/appConfig";
 import { updateProfile } from "@/lib/api";
 import { formatNigerianPhone, normalizeNigerianPhone } from "@/lib/format";
 import useAuthStore from "@/store/auth.store";
+import { useTheme } from "@/lib/theme";
 
 import { notify } from "@/lib/notice";
 /** Where we deliver. We deliver only (no pick-up). Used to fill in checkout. */
 export default function DeliveryAddress() {
     const { user, setUser } = useAuthStore();
+    const p = useTheme();
 
     const [form, setForm] = useState({
         address: user?.address ?? '',
@@ -60,18 +62,18 @@ export default function DeliveryAddress() {
         }
     };
 
-    const chip = (on: boolean) => cn("px-4 py-2.5 rounded-full border", on ? "bg-dark-100 border-dark-100" : "bg-white border-gray-200");
-    const chipText = (on: boolean) => cn("body-medium", on ? "text-white" : "text-dark-100");
+    const chip = (on: boolean) => cn("px-4 py-2.5 rounded-full border", on ? "bg-dark-100 border-dark-100 dark:bg-[#FF6B2C] dark:border-[#FF6B2C]" : "bg-white border-gray-200 dark:bg-[#221A16] dark:border-[#3A2E27]");
+    const chipText = (on: boolean) => cn("body-medium", on ? "text-white" : "text-dark-100 dark:text-[#FFF4EC]");
 
     return (
-        <SafeAreaView className="flex-1 bg-white">
+        <SafeAreaView className="flex-1 bg-white dark:bg-[#14100E]">
             <KeyboardAvoidingView className="flex-1" behavior="padding">
                 <ScrollView contentContainerClassName="px-5 pt-5 pb-16 gap-6" keyboardShouldPersistTaps="handled">
                     <CustomHeader title="Delivery address" showSearch={false} />
 
-                    <View className="flex-row gap-3 items-center rounded-2xl p-4 -mt-4" style={{ backgroundColor: '#FFF3EC' }}>
-                        <Ionicons name="bicycle-outline" size={22} color="#C43E0E" />
-                        <Text className="body-medium flex-1" style={{ color: '#8A3A12' }}>
+                    <View className="flex-row gap-3 items-center rounded-2xl p-4 -mt-4" style={{ backgroundColor: p.dark ? p.orangeSoft : '#FFF3EC' }}>
+                        <Ionicons name="bicycle-outline" size={22} color={p.dark ? p.orangeText : "#C43E0E"} />
+                        <Text className="body-medium flex-1" style={{ color: p.dark ? p.orangeText : '#8A3A12' }}>
                             {getAppConfig().delivery.areaNote} Delivery: {deliveryFeeNote()}. There is no pick-up.
                         </Text>
                     </View>
@@ -84,7 +86,7 @@ export default function DeliveryAddress() {
                     </View>
 
                     <View className="gap-3">
-                        <Text className="paragraph-bold text-dark-100">Phone for the rider</Text>
+                        <Text className="paragraph-bold text-dark-100 dark:text-[#FFF4EC]">Phone for the rider</Text>
                         <View className="flex-row flex-wrap gap-2">
                             <TouchableOpacity className={chip(!otherPhone)} onPress={() => setOtherPhone(false)}>
                                 <Text className={chipText(!otherPhone)}>Same as my phone</Text>
@@ -96,7 +98,7 @@ export default function DeliveryAddress() {
                         {otherPhone ? (
                             <CustomInput label="Rider calls" placeholder="0803 123 4567" value={form.deliveryPhone} onChangeText={set('deliveryPhone')} keyboardType="phone-pad" />
                         ) : (
-                            <Text className="body-regular text-gray-200">
+                            <Text className="body-regular text-gray-200 dark:text-[#BCA99C]">
                                 {user.phone ? `The rider calls ${formatNigerianPhone(user.phone)}.` : 'Add your phone number in Personal details.'}
                             </Text>
                         )}

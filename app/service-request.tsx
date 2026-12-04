@@ -15,6 +15,7 @@ import { getAppConfig } from "@/lib/appConfig";
 import { formatNaira, formatNigerianPhone, normalizeNigerianPhone } from "@/lib/format";
 import useFetch from "@/lib/useFetch";
 import useAuthStore from "@/store/auth.store";
+import { Palette, useTheme, useThemedStyles } from "@/lib/theme";
 
 import { notify } from "@/lib/notice";
 type IconName = keyof typeof Ionicons.glyphMap;
@@ -25,6 +26,7 @@ const GREY = "#5B5B66";
 const LINE = "#E8E8EE";
 const BG = "#F6F6F8";
 const PURPLE = "#6B21A8";
+const PURPLE_DARK = "#D8B4FE";  // the same purple, readable on dark
 const isCustomName = (n?: string | null) => !!n && n.trim().toLowerCase() === "customised event";
 // "What do you need?" comes from Admin › App settings; known ones keep their icon.
 const NEED_ICONS: Record<string, IconName> = {
@@ -49,7 +51,9 @@ const LENGTHS: [string, (d: Date) => Date][] = [
 ];
 const shortDate = (d: Date) => d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
 
-const Section = ({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) => (
+const Section = ({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) => {
+    const styles = useThemedStyles(makeStyles);
+    return (
     <View style={{ gap: 10 }}>
         <View style={{ gap: 2 }}>
             <Text style={styles.label}>{title}</Text>
@@ -57,16 +61,19 @@ const Section = ({ title, hint, children }: { title: string; hint?: string; chil
         </View>
         {children}
     </View>
-);
+    );
+};
 
 /** Input with a leading icon. */
 const IconInput = ({ icon, ...props }: { icon: IconName } & TextInputProps) => {
+    const styles = useThemedStyles(makeStyles);
+    const p = useTheme();
     const [focused, setFocused] = useState(false);
     return (
         <View style={[styles.inputBox, focused && styles.inputFocused, props.multiline && { alignItems: "flex-start", paddingTop: 12 }]}>
             <Ionicons name={icon} size={18} color={focused ? ORANGE : "#9A9AA3"} />
             <TextInput
-                placeholderTextColor="#A0A0AB"
+                placeholderTextColor={p.dark ? p.faint : "#A0A0AB"}
                 {...props}
                 onFocus={(e) => { setFocused(true); props.onFocus?.(e); }}
                 onBlur={(e) => { setFocused(false); props.onBlur?.(e); }}
@@ -79,7 +86,9 @@ const IconInput = ({ icon, ...props }: { icon: IconName } & TextInputProps) => {
 /** Tappable option card with an icon (time of day, venue, needs). */
 const OptionCard = ({ icon, label, sub, on, onPress, style, check }: {
     icon: IconName; label: string; sub?: string; on: boolean; onPress: () => void; style?: object; check?: boolean;
-}) => (
+}) => {
+    const styles = useThemedStyles(makeStyles);
+    return (
     <TouchableOpacity style={[styles.opt, on && styles.optOn, style]} onPress={onPress} activeOpacity={0.85}
         accessibilityRole={check ? "checkbox" : "radio"} accessibilityState={{ checked: on }}>
         <View style={[styles.optIcon, on && { backgroundColor: ORANGE }]}>
@@ -94,7 +103,8 @@ const OptionCard = ({ icon, label, sub, on, onPress, style, check }: {
             <View style={[styles.check, on && styles.checkOn]}>{on && <Ionicons name="checkmark" size={12} color="#fff" />}</View>
         )}
     </TouchableOpacity>
-);
+    );
+};
 
 /**
  * Catering / event request in 4 steps: event → guests & budget → venue → details & review.
@@ -104,6 +114,12 @@ export default function ServiceRequestScreen() {
     const { categoryId, subcategoryId } = useLocalSearchParams<{ categoryId: string; subcategoryId?: string }>();
     const { user, isAuthenticated } = useAuthStore();
     const insets = useSafeAreaInsets();
+    const styles = useThemedStyles(makeStyles);
+    const pal = useTheme();
+    // Light keeps the original colours; dark uses the palette's.
+    const ink = pal.dark ? pal.text : INK;
+    const placeholder = pal.dark ? pal.faint : "#C4C4CC";
+    const accent = pal.dark ? pal.orangeText : ORANGE;
 
     const { data: category } = useFetch({ fn: getCategory, params: { id: categoryId ?? "" }, skip: !categoryId });
     const { data: eventTypes } = useFetch({ fn: getSubcategories, params: { parentId: categoryId ?? "" }, skip: !categoryId });
@@ -243,7 +259,7 @@ export default function ServiceRequestScreen() {
     if (submitted) {
         const first = form.fullName.trim().split(" ")[0];
         return (
-            <SafeAreaView style={[styles.screen, { backgroundColor: BG }]}>
+            <SafeAreaView style={[styles.screen, styles.doneBg]}>
                 <ScrollView contentContainerStyle={styles.done}>
                     <Animated.View entering={ZoomIn.springify().damping(12)} style={styles.doneBadge}>
                         <Ionicons name="checkmark" size={46} color="#fff" />
@@ -277,7 +293,7 @@ export default function ServiceRequestScreen() {
                     <TouchableOpacity style={[styles.btn, { backgroundColor: ORANGE }]} onPress={() => router.replace("/requests")}>
                         <Text style={[styles.btnText, { color: "#fff" }]}>View my requests</Text>
                     </TouchableOpacity>
-                    <TouchableOpacity style={[styles.btn, { backgroundColor: "#fff", borderWidth: 1, borderColor: LINE }]} onPress={() => router.replace("/")}>
+                    <TouchableOpacity style={[styles.btn, styles.btnPlain]} onPress={() => router.replace("/")}>
                         <Text style={styles.btnText}>Back to home</Text>
                     </TouchableOpacity>
                 </ScrollView>
@@ -294,7 +310,7 @@ export default function ServiceRequestScreen() {
                     {heroImage ? <ProductImage imageUrl={heroImage} className="size-full" resizeMode="cover" size="full" /> : null}
                     <View style={styles.heroShade} />
                     <TouchableOpacity style={styles.back} onPress={() => (step ? setStep(step - 1) : router.back())} accessibilityLabel="Back">
-                        <Ionicons name="chevron-back" size={20} color={INK} />
+                        <Ionicons name="chevron-back" size={20} color={ink} />
                     </TouchableOpacity>
                     <View style={styles.heroText}>
                         <Text style={styles.heroEyebrow}>{(category?.parent_id ? "Catering" : category?.name ?? "Catering").toUpperCase()} REQUEST</Text>
@@ -315,7 +331,7 @@ export default function ServiceRequestScreen() {
                                     </View>
                                     <View style={[styles.stepBar, { opacity: i === STEP_TITLES.length - 1 ? 0 : 1 }, i < step && styles.stepBarOn]} />
                                 </View>
-                                <Text style={[styles.stepLabel, (done || cur) && { color: INK }]} numberOfLines={1}>{t}</Text>
+                                <Text style={[styles.stepLabel, (done || cur) && { color: ink }]} numberOfLines={1}>{t}</Text>
                             </TouchableOpacity>
                         );
                     })}
@@ -337,7 +353,7 @@ export default function ServiceRequestScreen() {
                                                         <ProductImage imageUrl={t.image_url} className="size-full" resizeMode="cover" />
                                                         {on && <View style={styles.typeCheck}><Ionicons name="checkmark" size={14} color="#fff" /></View>}
                                                     </View>
-                                                    <Text style={[styles.typeName, on && { color: ORANGE }]} numberOfLines={2}>{t.name}</Text>
+                                                    <Text style={[styles.typeName, on && { color: accent }]} numberOfLines={2}>{t.name}</Text>
                                                 </TouchableOpacity>
                                             );
                                         })}
@@ -354,7 +370,7 @@ export default function ServiceRequestScreen() {
                                                         <TouchableOpacity key={o.id} style={[styles.chip, on && styles.chipOn]} onPress={() => { tap(); setOptionId(o.id); }}
                                                             accessibilityRole="radio" accessibilityState={{ checked: on }}>
                                                             {on && <Ionicons name="checkmark-circle" size={15} color={ORANGE} />}
-                                                            <Text style={[styles.chipText, on && { color: ORANGE }]}>{o.name}</Text>
+                                                            <Text style={[styles.chipText, on && { color: accent }]}>{o.name}</Text>
                                                         </TouchableOpacity>
                                                     );
                                                 })}
@@ -366,7 +382,7 @@ export default function ServiceRequestScreen() {
                                 {isCustom && (
                                     <Animated.View entering={FadeInDown.springify().damping(16)} style={styles.customBox}>
                                         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                                            <Ionicons name="sparkles" size={16} color={PURPLE} />
+                                            <Ionicons name="sparkles" size={16} color={pal.dark ? PURPLE_DARK : PURPLE} />
                                             <Text style={styles.customTitle}>Tell us about your event</Text>
                                         </View>
                                         <IconInput icon="create-outline" value={form.customName} onChangeText={(v) => set("customName", v)} maxLength={60}
@@ -399,7 +415,7 @@ export default function ServiceRequestScreen() {
                                                                 }}
                                                                 accessibilityRole={q.kind === "multi" ? "checkbox" : "radio"} accessibilityState={{ checked: on }}>
                                                                 {on && <Ionicons name="checkmark-circle" size={15} color={ORANGE} />}
-                                                                <Text style={[styles.chipText, on && { color: ORANGE }]}>{c}</Text>
+                                                                <Text style={[styles.chipText, on && { color: accent }]}>{c}</Text>
                                                             </TouchableOpacity>
                                                         );
                                                     })}
@@ -452,7 +468,7 @@ export default function ServiceRequestScreen() {
                                                     return (
                                                         <TouchableOpacity key={label} style={[styles.chip, on && styles.chipOn, !form.date && { opacity: 0.45 }]} disabled={!form.date}
                                                             onPress={() => { tap(); if (form.date) set("endDate", toEnd(form.date)); }}>
-                                                            <Text style={[styles.chipText, on && { color: ORANGE }]}>{label}</Text>
+                                                            <Text style={[styles.chipText, on && { color: accent }]}>{label}</Text>
                                                         </TouchableOpacity>
                                                     );
                                                 })}
@@ -480,11 +496,11 @@ export default function ServiceRequestScreen() {
                                 <Section title="How many guests?" hint="An estimate is fine. We’ll confirm on the call.">
                                     <View style={styles.guestCard}>
                                         <TouchableOpacity style={styles.guestBtn} onPress={() => { tap(); set("guests", String(Math.max(1, guests - 10))); }} accessibilityLabel="10 fewer guests">
-                                            <Ionicons name="remove" size={22} color={INK} />
+                                            <Ionicons name="remove" size={22} color={ink} />
                                         </TouchableOpacity>
                                         <View style={{ flex: 1, alignItems: "center" }}>
                                             <TextInput style={styles.guestInput} value={form.guests} onChangeText={(v) => set("guests", digitsOnly(v))}
-                                                keyboardType="numeric" placeholder="0" placeholderTextColor="#C4C4CC" accessibilityLabel="Number of guests" />
+                                                keyboardType="numeric" placeholder="0" placeholderTextColor={placeholder} accessibilityLabel="Number of guests" />
                                             <Text style={styles.guestUnit}>guests</Text>
                                         </View>
                                         <TouchableOpacity style={[styles.guestBtn, { backgroundColor: ORANGE, borderColor: ORANGE }]} onPress={() => { tap(); set("guests", String(guests + 10)); }} accessibilityLabel="10 more guests">
@@ -494,7 +510,7 @@ export default function ServiceRequestScreen() {
                                     <View style={styles.chips}>
                                         {[50, 100, 200, 300, 500].map((n) => (
                                             <TouchableOpacity key={n} style={[styles.chip, guests === n && styles.chipOn]} onPress={() => { tap(); set("guests", String(n)); }}>
-                                                <Text style={[styles.chipText, guests === n && { color: ORANGE }]}>{n}</Text>
+                                                <Text style={[styles.chipText, guests === n && { color: accent }]}>{n}</Text>
                                             </TouchableOpacity>
                                         ))}
                                     </View>
@@ -504,11 +520,11 @@ export default function ServiceRequestScreen() {
                                     <View style={styles.budgetBox}>
                                         <Text style={styles.naira}>₦</Text>
                                         <TextInput style={styles.budgetInput} value={budget ? budget.toLocaleString("en-NG") : ""} onChangeText={(v) => set("budget", digitsOnly(v))}
-                                            keyboardType="numeric" placeholder="1,500,000" placeholderTextColor="#C4C4CC" accessibilityLabel="Budget in naira" />
+                                            keyboardType="numeric" placeholder="1,500,000" placeholderTextColor={placeholder} accessibilityLabel="Budget in naira" />
                                     </View>
                                     {budget > 0 && guests > 0 && (
                                         <View style={styles.hint}>
-                                            <Ionicons name="calculator" size={14} color="#15803D" />
+                                            <Ionicons name="calculator" size={14} color={pal.dark ? pal.green : "#15803D"} />
                                             <Text style={styles.hintText}>About {formatNaira(Math.round(budget / guests))} per guest</Text>
                                         </View>
                                     )}
@@ -617,12 +633,22 @@ export default function ServiceRequestScreen() {
     );
 }
 
-const styles = StyleSheet.create({
-    screen: { flex: 1, backgroundColor: "#fff" },
+const makeStyles = (p: Palette) => {
+    // Light keeps the original colours; dark swaps in the palette.
+    const d = <T,>(dark: T, light: T) => (p.dark ? dark : light);
+    const ink = d(p.text, INK);
+    const grey = d(p.muted, GREY);
+    const line = d(p.line, LINE);
+    const white = d(p.card, "#fff");
+    const field = d(p.field, BG);
+    const picked = d(p.orangeSoft, "#FFF4EE");
+    const orangeText = d(p.orangeText, ORANGE);
+    return StyleSheet.create({
+    screen: { flex: 1, backgroundColor: d(p.bg, "#fff") },
 
     hero: { height: 150, marginHorizontal: 16, marginTop: 6, borderRadius: 24, overflow: "hidden", backgroundColor: "#991B1B", justifyContent: "flex-end" },
     heroShade: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundImage: "linear-gradient(to bottom, rgba(10,12,24,0.15) 0%, rgba(10,12,24,0.75) 100%)" },
-    back: { position: "absolute", top: 12, left: 12, width: 38, height: 38, borderRadius: 19, backgroundColor: "#fff", alignItems: "center", justifyContent: "center" },
+    back: { position: "absolute", top: 12, left: 12, width: 38, height: 38, borderRadius: 19, backgroundColor: white, alignItems: "center", justifyContent: "center" },
     heroText: { padding: 16, gap: 2 },
     heroEyebrow: { fontFamily: "Quicksand-Bold", fontSize: 11, letterSpacing: 1.4, color: "rgba(255,255,255,0.85)" },
     heroTitle: { fontFamily: "Quicksand-Bold", fontSize: 22, lineHeight: 27, color: "#fff" },
@@ -630,101 +656,106 @@ const styles = StyleSheet.create({
     stepper: { flexDirection: "row", paddingHorizontal: 10, paddingTop: 14, paddingBottom: 6 },
     stepItem: { flex: 1, alignItems: "center", gap: 6 },
     stepTrack: { flexDirection: "row", alignItems: "center", alignSelf: "stretch" },
-    stepBar: { flex: 1, height: 3, borderRadius: 2, backgroundColor: LINE },
+    stepBar: { flex: 1, height: 3, borderRadius: 2, backgroundColor: line },
     stepBarOn: { backgroundColor: ORANGE },
-    stepDot: { width: 26, height: 26, borderRadius: 13, backgroundColor: "#F0F0F4", alignItems: "center", justifyContent: "center" },
+    stepDot: { width: 26, height: 26, borderRadius: 13, backgroundColor: d(p.field, "#F0F0F4"), alignItems: "center", justifyContent: "center" },
     stepDotOn: { backgroundColor: ORANGE },
-    stepNum: { fontFamily: "Quicksand-Bold", fontSize: 12, color: GREY },
-    stepLabel: { fontFamily: "Quicksand-Bold", fontSize: 11, color: "#A0A0AB" },
+    stepNum: { fontFamily: "Quicksand-Bold", fontSize: 12, color: grey },
+    stepLabel: { fontFamily: "Quicksand-Bold", fontSize: 11, color: d(p.faint, "#A0A0AB") },
 
     body: { padding: 16, paddingBottom: 32 },
-    label: { fontFamily: "Quicksand-Bold", fontSize: 17, color: INK },
-    labelHint: { fontFamily: "Quicksand-Medium", fontSize: 13, color: GREY },
+    label: { fontFamily: "Quicksand-Bold", fontSize: 17, color: ink },
+    labelHint: { fontFamily: "Quicksand-Medium", fontSize: 13, color: grey },
 
     typeGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-    typeTile: { width: "31.5%", borderRadius: 18, padding: 5, borderWidth: 1.5, borderColor: LINE, backgroundColor: "#fff", gap: 6 },
-    typeTileOn: { borderColor: ORANGE, borderWidth: 2, backgroundColor: "#FFF4EE" },
-    typePhoto: { height: 72, borderRadius: 13, overflow: "hidden", backgroundColor: "#FFF3E6" },
+    typeTile: { width: "31.5%", borderRadius: 18, padding: 5, borderWidth: 1.5, borderColor: line, backgroundColor: white, gap: 6 },
+    typeTileOn: { borderColor: ORANGE, borderWidth: 2, backgroundColor: picked },
+    typePhoto: { height: 72, borderRadius: 13, overflow: "hidden", backgroundColor: d(p.skeleton, "#FFF3E6") },
     typeCheck: { position: "absolute", top: 6, right: 6, width: 22, height: 22, borderRadius: 11, backgroundColor: ORANGE, alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: "#fff" },
-    typeName: { fontFamily: "Quicksand-Bold", fontSize: 12, lineHeight: 15, color: INK, textAlign: "center", paddingHorizontal: 2, paddingBottom: 4, minHeight: 34 },
+    typeName: { fontFamily: "Quicksand-Bold", fontSize: 12, lineHeight: 15, color: ink, textAlign: "center", paddingHorizontal: 2, paddingBottom: 4, minHeight: 34 },
 
     chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
     // Long choices wrap inside the chip (never wider than the screen).
-    chip: { maxWidth: "100%", flexDirection: "row", alignItems: "center", gap: 5, borderWidth: 1.5, borderColor: LINE, backgroundColor: "#fff", borderRadius: 18, paddingHorizontal: 14, paddingVertical: 9 },
-    chipOn: { borderColor: ORANGE, backgroundColor: "#FFF4EE" },
-    chipText: { flexShrink: 1, fontFamily: "Quicksand-Bold", fontSize: 13.5, lineHeight: 18, color: INK },
+    chip: { maxWidth: "100%", flexDirection: "row", alignItems: "center", gap: 5, borderWidth: 1.5, borderColor: line, backgroundColor: white, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 9 },
+    chipOn: { borderColor: ORANGE, backgroundColor: picked },
+    chipText: { flexShrink: 1, fontFamily: "Quicksand-Bold", fontSize: 13.5, lineHeight: 18, color: ink },
 
-    customBox: { backgroundColor: "#F5EDFC", borderRadius: 18, padding: 14, gap: 10 },
-    customTitle: { fontFamily: "Quicksand-Bold", fontSize: 14, color: PURPLE },
+    customBox: { backgroundColor: d("rgba(192,132,252,0.14)", "#F5EDFC"), borderRadius: 18, padding: 14, gap: 10 },
+    customTitle: { fontFamily: "Quicksand-Bold", fontSize: 14, color: d(PURPLE_DARK, PURPLE) },
 
-    seg: { flexDirection: "row", gap: 6, padding: 4, borderRadius: 999, backgroundColor: BG },
+    seg: { flexDirection: "row", gap: 6, padding: 4, borderRadius: 999, backgroundColor: field },
     segBtn: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, height: 42, borderRadius: 999 },
     segOn: { backgroundColor: ORANGE },
-    segText: { fontFamily: "Quicksand-Bold", fontSize: 12.5, color: GREY, flexShrink: 1 },
+    segText: { fontFamily: "Quicksand-Bold", fontSize: 12.5, color: grey, flexShrink: 1 },
 
     row3: { flexDirection: "row", gap: 8 },
-    timeCard: { flex: 1, alignItems: "center", gap: 3, paddingVertical: 14, paddingHorizontal: 6, borderRadius: 18, borderWidth: 1.5, borderColor: LINE, backgroundColor: "#fff" },
-    timeLabel: { fontFamily: "Quicksand-Bold", fontSize: 13.5, color: INK, marginTop: 2 },
-    timeSub: { fontFamily: "Quicksand-SemiBold", fontSize: 11, color: GREY },
+    timeCard: { flex: 1, alignItems: "center", gap: 3, paddingVertical: 14, paddingHorizontal: 6, borderRadius: 18, borderWidth: 1.5, borderColor: line, backgroundColor: white },
+    timeLabel: { fontFamily: "Quicksand-Bold", fontSize: 13.5, color: ink, marginTop: 2 },
+    timeSub: { fontFamily: "Quicksand-SemiBold", fontSize: 11, color: grey },
 
-    opt: { flexDirection: "row", alignItems: "center", gap: 10, padding: 10, borderRadius: 16, borderWidth: 1.5, borderColor: LINE, backgroundColor: "#fff" },
-    optOn: { borderColor: ORANGE, borderWidth: 2, backgroundColor: "#FFF4EE" },
-    optIcon: { width: 36, height: 36, borderRadius: 12, backgroundColor: "#FFF1EA", alignItems: "center", justifyContent: "center" },
-    optLabel: { fontFamily: "Quicksand-Bold", fontSize: 13.5, color: INK },
-    optSub: { fontFamily: "Quicksand-SemiBold", fontSize: 11.5, color: GREY },
-    check: { width: 20, height: 20, borderRadius: 6, borderWidth: 2, borderColor: "#D6D6DD", alignItems: "center", justifyContent: "center" },
+    opt: { flexDirection: "row", alignItems: "center", gap: 10, padding: 10, borderRadius: 16, borderWidth: 1.5, borderColor: line, backgroundColor: white },
+    optOn: { borderColor: ORANGE, borderWidth: 2, backgroundColor: picked },
+    optIcon: { width: 36, height: 36, borderRadius: 12, backgroundColor: d(p.orangeSoft, "#FFF1EA"), alignItems: "center", justifyContent: "center" },
+    optLabel: { fontFamily: "Quicksand-Bold", fontSize: 13.5, color: ink },
+    optSub: { fontFamily: "Quicksand-SemiBold", fontSize: 11.5, color: grey },
+    check: { width: 20, height: 20, borderRadius: 6, borderWidth: 2, borderColor: d(p.faint, "#D6D6DD"), alignItems: "center", justifyContent: "center" },
     checkOn: { backgroundColor: ORANGE, borderColor: ORANGE },
     grid2: { flexDirection: "row", flexWrap: "wrap", gap: 9 },
     half: { width: "48.6%" },
 
-    guestCard: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12, borderRadius: 22, backgroundColor: BG },
-    guestBtn: { width: 50, height: 50, borderRadius: 25, borderWidth: 1.5, borderColor: LINE, backgroundColor: "#fff", alignItems: "center", justifyContent: "center" },
-    guestInput: { fontFamily: "Quicksand-Bold", fontSize: 34, color: INK, textAlign: "center", minWidth: 100, paddingVertical: 0 },
-    guestUnit: { fontFamily: "Quicksand-Bold", fontSize: 12, color: GREY, marginTop: -2 },
+    guestCard: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12, borderRadius: 22, backgroundColor: field },
+    guestBtn: { width: 50, height: 50, borderRadius: 25, borderWidth: 1.5, borderColor: line, backgroundColor: white, alignItems: "center", justifyContent: "center" },
+    guestInput: { fontFamily: "Quicksand-Bold", fontSize: 34, color: ink, textAlign: "center", minWidth: 100, paddingVertical: 0 },
+    guestUnit: { fontFamily: "Quicksand-Bold", fontSize: 12, color: grey, marginTop: -2 },
 
-    budgetBox: { flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1.5, borderColor: LINE, borderRadius: 18, paddingHorizontal: 16, backgroundColor: "#fff" },
-    naira: { fontFamily: "Quicksand-Bold", fontSize: 24, color: ORANGE },
-    budgetInput: { flex: 1, fontFamily: "Quicksand-Bold", fontSize: 24, color: INK, paddingVertical: 12 },
-    hint: { flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", backgroundColor: "#E8F7EE", borderRadius: 10, paddingHorizontal: 10, paddingVertical: 7 },
-    hintText: { fontFamily: "Quicksand-Bold", fontSize: 12.5, color: "#15803D" },
+    budgetBox: { flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1.5, borderColor: line, borderRadius: 18, paddingHorizontal: 16, backgroundColor: white },
+    naira: { fontFamily: "Quicksand-Bold", fontSize: 24, color: orangeText },
+    budgetInput: { flex: 1, fontFamily: "Quicksand-Bold", fontSize: 24, color: ink, paddingVertical: 12 },
+    hint: { flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", backgroundColor: d(p.greenSoft, "#E8F7EE"), borderRadius: 10, paddingHorizontal: 10, paddingVertical: 7 },
+    hintText: { fontFamily: "Quicksand-Bold", fontSize: 12.5, color: d(p.green, "#15803D") },
 
-    inputBox: { flexDirection: "row", alignItems: "center", gap: 10, borderWidth: 1.5, borderColor: LINE, borderRadius: 16, paddingHorizontal: 14, backgroundColor: "#fff", minHeight: 52 },
-    inputFocused: { borderColor: ORANGE, backgroundColor: "#FFFBF8" },
-    inputText: { flex: 1, fontFamily: "Quicksand-SemiBold", fontSize: 15, color: INK, paddingVertical: 12 },
+    inputBox: { flexDirection: "row", alignItems: "center", gap: 10, borderWidth: 1.5, borderColor: line, borderRadius: 16, paddingHorizontal: 14, backgroundColor: white, minHeight: 52 },
+    inputFocused: { borderColor: ORANGE, backgroundColor: d(p.field, "#FFFBF8") },
+    inputText: { flex: 1, fontFamily: "Quicksand-SemiBold", fontSize: 15, color: ink, paddingVertical: 12 },
 
-    ticket: { borderRadius: 22, backgroundColor: "#fff", borderWidth: 1.5, borderColor: LINE, overflow: "hidden" },
-    ticketHead: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: INK, padding: 16 },
+    ticket: { borderRadius: 22, backgroundColor: white, borderWidth: 1.5, borderColor: line, overflow: "hidden" },
+    // Stays a dark band in both modes (lifted a little on dark so it still stands out).
+    ticketHead: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: d("#3A2A22", INK), padding: 16 },
     ticketEyebrow: { fontFamily: "Quicksand-Bold", fontSize: 10.5, letterSpacing: 1.2, color: "#FFB08A" },
     ticketTitle: { fontFamily: "Quicksand-Bold", fontSize: 18, color: "#fff", marginTop: 2 },
-    ticketCut: { height: 20, justifyContent: "center", backgroundColor: "#fff" },
-    notch: { position: "absolute", top: 0, width: 20, height: 20, borderRadius: 10, backgroundColor: "#fff", borderWidth: 1.5, borderColor: LINE },
-    dash: { marginHorizontal: 18, borderTopWidth: 1.5, borderStyle: "dashed", borderColor: LINE },
+    ticketCut: { height: 20, justifyContent: "center", backgroundColor: white },
+    // The notches show the page behind the ticket.
+    notch: { position: "absolute", top: 0, width: 20, height: 20, borderRadius: 10, backgroundColor: d(p.bg, "#fff"), borderWidth: 1.5, borderColor: line },
+    dash: { marginHorizontal: 18, borderTopWidth: 1.5, borderStyle: "dashed", borderColor: line },
     ticketRow: { flexDirection: "row", alignItems: "flex-start", gap: 12, paddingHorizontal: 16, paddingVertical: 10 },
-    ticketKey: { fontFamily: "Quicksand-SemiBold", fontSize: 11.5, color: GREY },
-    ticketVal: { fontFamily: "Quicksand-Bold", fontSize: 14, lineHeight: 19, color: INK, marginTop: 1 },
-    ticketEdit: { fontFamily: "Quicksand-Bold", fontSize: 13, color: ORANGE },
+    ticketKey: { fontFamily: "Quicksand-SemiBold", fontSize: 11.5, color: grey },
+    ticketVal: { fontFamily: "Quicksand-Bold", fontSize: 14, lineHeight: 19, color: ink, marginTop: 1 },
+    ticketEdit: { fontFamily: "Quicksand-Bold", fontSize: 13, color: orangeText },
 
-    foot: { paddingHorizontal: 16, paddingTop: 10, borderTopWidth: 1, borderTopColor: LINE, backgroundColor: "#fff" },
+    foot: { paddingHorizontal: 16, paddingTop: 10, borderTopWidth: 1, borderTopColor: line, backgroundColor: d(p.bg, "#fff") },
     footGo: {
         flexDirection: "row", alignItems: "center", gap: 12, borderRadius: 999, backgroundColor: ORANGE, paddingLeft: 24, paddingRight: 8, height: 60,
         shadowColor: ORANGE, shadowOpacity: 0.35, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, elevation: 4,
     },
-    footGoOff: { backgroundColor: "#C9CAD3", shadowOpacity: 0 },
+    footGoOff: { backgroundColor: d("#4A3D35", "#C9CAD3"), shadowOpacity: 0 },
     footGoText: { fontFamily: "Quicksand-Bold", fontSize: 16, color: "#fff" },
     footGoSub: { fontFamily: "Quicksand-SemiBold", fontSize: 11.5, color: "rgba(255,255,255,0.85)" },
     footArrow: { width: 44, height: 44, borderRadius: 22, backgroundColor: "#fff", alignItems: "center", justifyContent: "center" },
 
     done: { flexGrow: 1, alignItems: "center", justifyContent: "center", padding: 24, gap: 16 },
     doneBadge: { width: 96, height: 96, borderRadius: 48, backgroundColor: "#2F9B65", alignItems: "center", justifyContent: "center", shadowColor: "#2F9B65", shadowOpacity: 0.4, shadowRadius: 18, shadowOffset: { width: 0, height: 10 }, elevation: 8 },
-    doneTitle: { fontFamily: "Quicksand-Bold", fontSize: 26, color: INK },
-    doneText: { fontFamily: "Quicksand-Medium", fontSize: 15, lineHeight: 21, color: GREY, textAlign: "center" },
-    doneCard: { alignSelf: "stretch", backgroundColor: "#fff", borderRadius: 22, padding: 18, gap: 12, borderWidth: 1, borderColor: LINE },
-    doneCardTitle: { fontFamily: "Quicksand-Bold", fontSize: 11, letterSpacing: 1.2, color: GREY },
+    doneTitle: { fontFamily: "Quicksand-Bold", fontSize: 26, color: ink },
+    doneText: { fontFamily: "Quicksand-Medium", fontSize: 15, lineHeight: 21, color: grey, textAlign: "center" },
+    doneCard: { alignSelf: "stretch", backgroundColor: white, borderRadius: 22, padding: 18, gap: 12, borderWidth: 1, borderColor: line },
+    doneCardTitle: { fontFamily: "Quicksand-Bold", fontSize: 11, letterSpacing: 1.2, color: grey },
     tlRow: { flexDirection: "row", gap: 12 },
-    tlIcon: { width: 34, height: 34, borderRadius: 12, backgroundColor: "#FFF1EA", alignItems: "center", justifyContent: "center" },
-    tlLine: { flex: 1, width: 2, backgroundColor: "#FFD9C8", marginTop: 4 },
-    tlTitle: { fontFamily: "Quicksand-Bold", fontSize: 14.5, color: INK },
-    tlText: { fontFamily: "Quicksand-Medium", fontSize: 13, color: GREY, marginTop: 1 },
+    tlIcon: { width: 34, height: 34, borderRadius: 12, backgroundColor: d(p.orangeSoft, "#FFF1EA"), alignItems: "center", justifyContent: "center" },
+    tlLine: { flex: 1, width: 2, backgroundColor: d("rgba(255,107,44,0.35)", "#FFD9C8"), marginTop: 4 },
+    tlTitle: { fontFamily: "Quicksand-Bold", fontSize: 14.5, color: ink },
+    tlText: { fontFamily: "Quicksand-Medium", fontSize: 13, color: grey, marginTop: 1 },
     btn: { alignSelf: "stretch", borderRadius: 999, paddingVertical: 16, alignItems: "center" },
-    btnText: { fontFamily: "Quicksand-Bold", fontSize: 15, color: INK },
-});
+    btnText: { fontFamily: "Quicksand-Bold", fontSize: 15, color: ink },
+    doneBg: { backgroundColor: d(p.bg, BG) },
+    btnPlain: { backgroundColor: white, borderWidth: 1, borderColor: line },
+    });
+};

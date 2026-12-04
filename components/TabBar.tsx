@@ -7,10 +7,7 @@ import type { Tabs } from "expo-router";
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from "react-native-reanimated";
 
 import { useCartStore } from "@/store/cart.store";
-import { LIGHT, Palette, useAppPalette } from "@/lib/theme";
-
-/** Tabs whose screens follow the customer's light/dark choice (the others are always light). */
-const THEMED_TABS = new Set(["index", "cart"]);
+import { Palette, useTheme } from "@/lib/theme";
 
 const ORANGE = "#FD652A";
 const INACTIVE = "#8A8A94";
@@ -72,8 +69,7 @@ const TabButton = ({ name, focused, onPress, onLongPress, badge, p }: {
  */
 const TabBar = ({ state, emitter, navigateToTab }: TabBarProps) => {
     const insets = useSafeAreaInsets();
-    const themed = useAppPalette();
-    const p = THEMED_TABS.has(state.routes[state.index]?.name) ? themed : LIGHT;
+    const p = useTheme();
     const cartCount = useCartStore((s) => s.items.reduce((sum, i) => sum + i.quantity, 0));
     const [width, setWidth] = useState(0);
     const tabWidth = width / state.routes.length;

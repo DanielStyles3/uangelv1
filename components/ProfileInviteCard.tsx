@@ -7,6 +7,7 @@ import ScalePress from "@/components/ScalePress";
 import { inviteMessage } from "@/constants/affiliate";
 import { AffiliateSummary } from "@/lib/api";
 import { formatNaira } from "@/lib/format";
+import { Palette, useTheme, useThemedStyles } from "@/lib/theme";
 
 const ORANGE = "#FD652A";
 const NAVY = "#181C2E";
@@ -17,6 +18,8 @@ const NAVY = "#181C2E";
  * Tapping the card opens the Invite screen.
  */
 const ProfileInviteCard = ({ summary: raw }: { summary: AffiliateSummary | null }) => {
+    const p = useTheme();
+    const styles = useThemedStyles(makeStyles);
     const open = () => router.push("/invite");
     // Only approved affiliates have a code; waiting / not approved show a status line instead.
     const summary = raw?.code ? raw : null;
@@ -69,7 +72,7 @@ const ProfileInviteCard = ({ summary: raw }: { summary: AffiliateSummary | null 
             ) : (
                 <View style={styles.cta}>
                     <Text style={styles.ctaText}>{raw?.status === "rejected" ? "Apply again" : "Apply to join"}</Text>
-                    <Ionicons name="arrow-forward" size={16} color={NAVY} />
+                    <Ionicons name="arrow-forward" size={16} color={p.dark ? "#fff" : NAVY} />
                 </View>
             )}
 
@@ -84,13 +87,17 @@ const ProfileInviteCard = ({ summary: raw }: { summary: AffiliateSummary | null 
     );
 };
 
-const styles = StyleSheet.create({
-    card: { backgroundColor: NAVY, borderRadius: 26, padding: 18, overflow: "hidden", gap: 12 },
+// Light: the navy card as designed. Dark: a lifted warm card with a hairline border, orange button.
+const makeStyles = (p: Palette) => StyleSheet.create({
+    card: {
+        backgroundColor: p.dark ? p.card : NAVY, borderRadius: 26, padding: 18, overflow: "hidden", gap: 12,
+        ...(p.dark ? { borderWidth: 1, borderColor: p.line } : null),
+    },
     glow: { position: "absolute", width: 190, height: 190, borderRadius: 95, backgroundColor: "rgba(253,101,42,0.28)", right: -60, top: -80 },
     top: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
     eyebrow: { fontFamily: "Quicksand-Bold", fontSize: 11, letterSpacing: 1.2, color: "#FFB08A" },
     title: { fontFamily: "Quicksand-Bold", fontSize: 20, lineHeight: 25, color: "#fff" },
-    small: { fontFamily: "Quicksand-SemiBold", fontSize: 12, color: "#C9CBD6" },
+    small: { fontFamily: "Quicksand-SemiBold", fontSize: 12, color: p.dark ? p.muted : "#C9CBD6" },
     earned: { fontFamily: "Quicksand-Bold", fontSize: 18, color: "#fff" },
     tile: { width: 52, height: 52, borderRadius: 18, backgroundColor: ORANGE, alignItems: "center", justifyContent: "center" },
     row: { flexDirection: "row", alignItems: "center", gap: 10 },
@@ -101,8 +108,8 @@ const styles = StyleSheet.create({
     code: { fontFamily: "Quicksand-Bold", fontSize: 18, letterSpacing: 4, color: "#fff" },
     shareBtn: { flexDirection: "row", alignItems: "center", gap: 6, height: 46, paddingHorizontal: 18, borderRadius: 999, backgroundColor: ORANGE },
     shareText: { fontFamily: "Quicksand-Bold", fontSize: 14, color: "#fff" },
-    cta: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, height: 44, paddingHorizontal: 18, borderRadius: 999, backgroundColor: "#fff" },
-    ctaText: { fontFamily: "Quicksand-Bold", fontSize: 14, color: NAVY },
+    cta: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, height: 44, paddingHorizontal: 18, borderRadius: 999, backgroundColor: p.dark ? ORANGE : "#fff" },
+    ctaText: { fontFamily: "Quicksand-Bold", fontSize: 14, color: p.dark ? "#fff" : NAVY },
     waiting: {
         flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44, paddingHorizontal: 14, borderRadius: 14,
         backgroundColor: "rgba(252,211,77,0.12)", borderWidth: 1, borderColor: "rgba(252,211,77,0.4)",

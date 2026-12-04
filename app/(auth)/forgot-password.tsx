@@ -9,6 +9,7 @@ import AuthScreen, { AuthButton } from "@/components/AuthScreen";
 import CodeBoxes, { CODE_LEN } from "@/components/CodeBoxes";
 import { resetPasswordWithCode, sendPasswordReset } from "@/lib/api";
 import useAuthStore from "@/store/auth.store";
+import { Palette, useTheme, useThemedStyles } from "@/lib/theme";
 
 import { notify } from "@/lib/notice";
 const ORANGE = "#FD652A";
@@ -17,6 +18,8 @@ const RESEND_AFTER = 60;
 
 export default function ForgotPassword() {
     const { fetchAuthenticatedUser } = useAuthStore();
+    const p = useTheme();
+    const styles = useThemedStyles(makeStyles);
     const [step, setStep] = useState<"email" | "code">("email");
     const [email, setEmail] = useState("");
     const [code, setCode] = useState("");
@@ -90,7 +93,7 @@ export default function ForgotPassword() {
     return (
         <AuthScreen title={"Check\nyour email."} subtitle="Enter the code and a new password." onBack={() => { setStep("email"); setCode(""); }}>
             <Text style={styles.sentTo}>
-                We sent a 6-digit code to <Text style={{ color: INK, fontFamily: "Quicksand-Bold" }}>{email.trim()}</Text>. It may take a minute; check spam too.
+                We sent a 6-digit code to <Text style={{ color: p.dark ? p.text : INK, fontFamily: "Quicksand-Bold" }}>{email.trim()}</Text>. It may take a minute; check spam too.
             </Text>
 
             <CodeBoxes value={code} onChange={setCode} />
@@ -100,7 +103,7 @@ export default function ForgotPassword() {
                     <Text style={styles.linkMuted}>Change email</Text>
                 </TouchableOpacity>
                 <TouchableOpacity onPress={sendCode} disabled={cooldown > 0 || busy} hitSlop={8}>
-                    <Text style={[styles.link, (cooldown > 0 || busy) && { color: "#A0A0AB" }]}>
+                    <Text style={[styles.link, (cooldown > 0 || busy) && { color: p.dark ? p.faint : "#A0A0AB" }]}>
                         {cooldown > 0 ? `Resend code in ${cooldown}s` : "Resend code"}
                     </Text>
                 </TouchableOpacity>
@@ -119,13 +122,13 @@ export default function ForgotPassword() {
     );
 }
 
-const styles = StyleSheet.create({
-    sentTo: { fontFamily: "Quicksand-SemiBold", fontSize: 14, lineHeight: 20, color: "#5B5B66" },
+const makeStyles = (p: Palette) => StyleSheet.create({
+    sentTo: { fontFamily: "Quicksand-SemiBold", fontSize: 14, lineHeight: 20, color: p.dark ? p.muted : "#5B5B66" },
 
     resendRow: { flexDirection: "row", justifyContent: "space-between", marginTop: -6 },
-    link: { fontFamily: "Quicksand-Bold", fontSize: 14, color: ORANGE },
-    linkMuted: { fontFamily: "Quicksand-Bold", fontSize: 14, color: "#5B5B66" },
+    link: { fontFamily: "Quicksand-Bold", fontSize: 14, color: p.dark ? p.orangeText : ORANGE },
+    linkMuted: { fontFamily: "Quicksand-Bold", fontSize: 14, color: p.dark ? p.muted : "#5B5B66" },
 
-    tip: { flexDirection: "row", alignItems: "center", gap: 10, padding: 12, borderRadius: 14, backgroundColor: "#FFF1EA" },
-    tipText: { flex: 1, fontFamily: "Quicksand-SemiBold", fontSize: 12.5, color: "#9A3412" },
+    tip: { flexDirection: "row", alignItems: "center", gap: 10, padding: 12, borderRadius: 14, backgroundColor: p.dark ? p.orangeSoft : "#FFF1EA" },
+    tipText: { flex: 1, fontFamily: "Quicksand-SemiBold", fontSize: 12.5, color: p.dark ? p.orangeText : "#9A3412" },
 });
