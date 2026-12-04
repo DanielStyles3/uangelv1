@@ -7,14 +7,21 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
  *    the next time the app opens, even before the network answers (or with no network).
  *  - Keys starting with "me:" belong to the signed-in customer and are wiped on sign-out.
  */
-const STORAGE_KEY = "data-cache-v1";
-const MAX_SAVED_CHARS = 1_500_000;   // keep the saved copy small (well under AsyncStorage limits)
+// Each saved item is its own AsyncStorage entry, and big ones (the shop snapshot: thousands of
+// products) are split into pieces: Android can't read back a single entry over ~2 MB, and the
+// old all-in-one copy ("data-cache-v1") grew past that, so it was silently never restored.
+const OLD_KEY = "data-cache-v1";
+const PREFIX = "dc2:";
+const INDEX_KEY = `${PREFIX}index`;    // { key: number of pieces }
+const PIECE_CHARS = 400_000;
+const MAX_TOTAL_CHARS = 4_500_000;     // Android keeps AsyncStorage under 6 MB in total
 
 const memory = new Map<string, unknown>();
 const saved = new Set<string>();          // keys that should be written to the phone
 const inFlight = new Map<string, Promise<unknown>>();
 let hydrated = false;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
+let saving: Promise<void> = Promise.resolve();
 
 export const getCached = <T>(key: string): T | undefined => memory.get(key) as T | undefined;
 
@@ -29,30 +36,66 @@ const scheduleSave = () => {
     if (saveTimer) clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
         saveTimer = null;
-        const out: Record<string, unknown> = {};
-        for (const k of saved) if (memory.has(k)) out[k] = memory.get(k);
-        let text = JSON.stringify(out);
-        if (text.length > MAX_SAVED_CHARS) {
-            // Too big: keep only the shop-wide data (home, categories), drop the rest.
-            const slim: Record<string, unknown> = {};
-            for (const k of Object.keys(out)) if (k.startsWith("shop:")) slim[k] = out[k];
-            text = JSON.stringify(slim);
-        }
-        AsyncStorage.setItem(STORAGE_KEY, text).catch(() => {});
+        // One save at a time (a slow phone may still be writing the last one).
+        saving = saving.then(save).catch(() => {});
     }, 800);
+};
+
+let savedIndex: Record<string, number> = {};
+let lastWritten = new Map<string, string>();   // what's already on the phone (skip unchanged items)
+
+const save = async () => {
+    // The shop snapshot first (it makes every screen instant), then the rest, within the budget.
+    const keys = [...saved].filter((k) => memory.has(k))
+        .sort((a, b) => Number(b.startsWith("shop:catalog")) - Number(a.startsWith("shop:catalog")));
+    const index: Record<string, number> = {};
+    const writes: [string, string][] = [];
+    const written = new Map<string, string>();
+    let total = 0;
+    for (const k of keys) {
+        const text = JSON.stringify(memory.get(k));
+        if (text === undefined || total + text.length > MAX_TOTAL_CHARS) continue;
+        total += text.length;
+        const pieces = Math.max(1, Math.ceil(text.length / PIECE_CHARS));
+        index[k] = pieces;
+        written.set(k, text);
+        if (lastWritten.get(k) === text && savedIndex[k] === pieces) continue;
+        for (let i = 0; i < pieces; i++) writes.push([`${PREFIX}${k}#${i}`, text.slice(i * PIECE_CHARS, (i + 1) * PIECE_CHARS)]);
+    }
+    // Pieces that are no longer needed (an item dropped, or now shorter).
+    const stale: string[] = [];
+    for (const [k, n] of Object.entries(savedIndex)) {
+        for (let i = index[k] ?? 0; i < n; i++) stale.push(`${PREFIX}${k}#${i}`);
+    }
+    if (stale.length) await AsyncStorage.multiRemove(stale);
+    if (writes.length) await AsyncStorage.multiSet(writes);
+    await AsyncStorage.setItem(INDEX_KEY, JSON.stringify(index));
+    savedIndex = index;
+    lastWritten = written;
 };
 
 /** Load the saved copy into memory. Called once while the splash is showing. */
 export const hydrateDataCache = async () => {
     if (hydrated) return;
     hydrated = true;
+    AsyncStorage.removeItem(OLD_KEY).catch(() => {});   // the old all-in-one copy (often too big to read)
     try {
-        const text = await AsyncStorage.getItem(STORAGE_KEY);
-        if (!text) return;
-        const data = JSON.parse(text) as Record<string, unknown>;
-        for (const [k, v] of Object.entries(data)) {
-            if (!memory.has(k)) memory.set(k, v);   // anything fetched meanwhile is newer
-            saved.add(k);
+        const indexText = await AsyncStorage.getItem(INDEX_KEY);
+        if (!indexText) return;
+        savedIndex = JSON.parse(indexText) as Record<string, number>;
+        const names = Object.entries(savedIndex).flatMap(([k, n]) => Array.from({ length: n }, (_, i) => `${PREFIX}${k}#${i}`));
+        const got = new Map(await AsyncStorage.multiGet(names));
+        for (const [k, n] of Object.entries(savedIndex)) {
+            try {
+                const parts = Array.from({ length: n }, (_, i) => got.get(`${PREFIX}${k}#${i}`));
+                if (parts.some((x) => x == null)) continue;   // incomplete: fetch it fresh instead
+                const text = parts.join("");
+                if (!memory.has(k)) memory.set(k, JSON.parse(text));   // anything fetched meanwhile is newer
+                lastWritten.set(k, text);
+                saved.add(k);
+            } catch {
+                // A broken saved item is simply ignored.
+            }
         }
     } catch {
         // A broken saved copy is simply ignored.

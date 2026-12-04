@@ -66,7 +66,7 @@ function Home() {
   const cartCount = useCartStore((s) => s.items.length);
   // Everything shows instantly from what's saved on the phone / the shop snapshot, then refreshes quietly.
   const { data: categories, loading, error, refetch } = useFetch({ fn: getCategories, key: 'shop:categories', initial: snapMainCategories });
-  const { data: products, refetch: refetchProducts } = useFetch({ fn: loadHomeProducts, key: 'shop:home-products', initial: snapProducts });
+  const { data: products, refetch: refetchProducts } = useFetch({ fn: loadHomeProducts, initial: snapProducts });   // no key: the shop copy is already saved on the phone
   const { data: orders, refetch: refetchOrders } = useFetch({ fn: getOrders, skip: !user, key: 'me:orders' });
   const { data: promos, refetch: refetchPromos } = useFetch({ fn: getPromotions, key: 'shop:promotions' });
   const { data: preorders, refetch: refetchPreorders } = useFetch({ fn: getCampaignProgress, skip: !campaignLive(), key: 'shop:preorders' });

@@ -75,25 +75,32 @@ export const listenForShopChanges = () => {
     const changed = () => {
         if (timer) clearTimeout(timer);
         // Several rows usually change together (a product + its photo + its choices): wait a moment.
+        // Plus a random 0–20 s, so thousands of open phones don't all reload the shop in the
+        // same second after one edit (that spike is what would slow the server down).
         timer = setTimeout(() => {
             timer = null;
             Promise.all([warmCatalog(true), warmAppConfig(true)]).finally(emitShopChange);
-        }, 1500);
+        }, 1500 + Math.random() * 20_000);
     };
     // site_settings = App settings (contacts, fees, wording, forms) and the banners' text.
     const tables = ["menu", "categories", "option_groups", "option_values", "promotions", "site_settings", "request_questions"];
     let channel: ReturnType<typeof supabase.channel> | null = null;
     let retry: ReturnType<typeof setTimeout> | null = null;
     let firstLink = true; // the app already loads the shop at launch
+    let failures = 0;
     const connect = () => {
         if (retry) { clearTimeout(retry); retry = null; }
         if (channel) supabase.removeChannel(channel);
         let ch = supabase.channel(`shop-changes-${Date.now()}`);
         for (const table of tables) ch = ch.on("postgres_changes", { event: "*", schema: "public", table }, changed);
         channel = ch.subscribe((status) => {
-            // Live link failed (bad network): try again shortly, and catch up on anything missed.
-            if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") retry = setTimeout(connect, 5000);
-            if (status === "SUBSCRIBED") { if (!firstLink) changed(); firstLink = false; }
+            // Live link failed (bad network, or the server is full): try again, waiting longer each
+            // time (5 s, 10 s, 20 s… up to 5 min, a little random), and catch up on anything missed.
+            if ((status === "CHANNEL_ERROR" || status === "TIMED_OUT") && !retry) {
+                const wait = Math.min(300_000, 5000 * 2 ** failures++) * (0.75 + Math.random() * 0.5);
+                retry = setTimeout(connect, wait);
+            }
+            if (status === "SUBSCRIBED") { failures = 0; if (!firstLink) changed(); firstLink = false; }
         });
     };
     connect();
