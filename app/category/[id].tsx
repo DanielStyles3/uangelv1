@@ -10,14 +10,17 @@ import CartBar from "@/components/CartBar";
 import CategoryCard from "@/components/CategoryCard";
 import CustomButton from "@/components/CustomButton";
 import CustomHeader from "@/components/CustomHeader";
+import ProductBadges from "@/components/ProductBadges";
 import ProductImage from "@/components/ProductImage";
 import QuickAdd from "@/components/QuickAdd";
+import SalePrice from "@/components/SalePrice";
 import ScalePress from "@/components/ScalePress";
 import SubcategoryTile from "@/components/SubcategoryTile";
 import { getCategory, getSubcategories } from "@/lib/api";
 import { Catalog, childrenOf, countIn, inCategories, pathTo, priceOnRequest, productsIn, snapCategory, snapSubcategories, treeIds } from "@/lib/catalog";
 import { formatNaira } from "@/lib/format";
 import { prefetchThumbs } from "@/lib/images";
+import { byShelfOrder, effectivePrice, isSoldOut } from "@/lib/pricing";
 import { riseIn } from "@/lib/motion";
 import Skeleton, { ProductCardSkeleton } from "@/components/Skeleton";
 import { C, F, orangeGlow, Palette, shadowFor, ThemeScope, useTheme, useThemedStyles } from "@/lib/theme";
@@ -130,14 +133,14 @@ function ShopCategory({ snap, main, sel }: { snap: Catalog; main: Category; sel?
         const subs = childrenOf(snap, node).filter(live);
         if (!subs.length) {
             const ids = treeIds(snap, node);
-            return [{ key: node, title: null, items: snap.products.filter((p) => inCategories(p, ids)).sort((a, b) => a.name.localeCompare(b.name)) }];
+            return [{ key: node, title: null, items: snap.products.filter((p) => inCategories(p, ids)).sort(byShelfOrder) }];
         }
         const own = productsIn(snap, node);
         return [
             ...(own.length ? [{ key: `${node}:own`, title: null, items: own }] : []),
             ...subs.map((s) => {
                 const ids = treeIds(snap, s.id);
-                return { key: s.id, title: s.name, items: snap.products.filter((p) => inCategories(p, ids)).sort((a, b) => a.name.localeCompare(b.name)) };
+                return { key: s.id, title: s.name, items: snap.products.filter((p) => inCategories(p, ids)).sort(byShelfOrder) };
             }),
         ];
     }, [snap, main.id, tab, chip]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -309,9 +312,9 @@ function ExportBar({ bottom }: { bottom: number }) {
 
 function ProductTile({ item, exporting }: { item: MenuItem; exporting?: boolean }) {
     const styles = useThemedStyles(makeStyles);
-    const soldOut = item.is_available === false;
+    const soldOut = isSoldOut(item);
     const ask = priceOnRequest(item);
-    const price = ask ? "Price on request" : formatNaira(item.price);
+    const price = ask ? "Price on request" : formatNaira(effectivePrice(item));
     return (
         <ScalePress wrapStyle={styles.tileWrap} style={styles.tile} onPress={() => router.push({ pathname: "/menu/[id]", params: exporting ? { id: item.id, export: "1" } : { id: item.id } })} accessibilityLabel={`${item.name}, ${price}${soldOut ? ", sold out" : ""}`}>
             <View style={[styles.tileImg, soldOut && { opacity: 0.45 }]}>
@@ -322,10 +325,13 @@ function ProductTile({ item, exporting }: { item: MenuItem; exporting?: boolean 
                         <Text style={styles.ratingText}>{Number(item.rating).toFixed(1)}</Text>
                     </View>
                 ) : null}
+                {!soldOut && <ProductBadges item={item} max={2} showLowStock />}
             </View>
             <Text style={styles.tileName} numberOfLines={2}>{item.name}</Text>
             <View style={styles.tileFoot}>
-                <Text style={[styles.tilePrice, (ask || soldOut) && styles.tileAsk]} numberOfLines={1}>{soldOut ? "Sold out" : price}</Text>
+                {ask || soldOut
+                    ? <Text style={[styles.tilePrice, styles.tileAsk]} numberOfLines={1}>{soldOut ? "Sold out" : price}</Text>
+                    : <SalePrice item={item} style={styles.tilePrice} stacked />}
                 {!soldOut && !exporting && <QuickAdd item={item} size={36} />}
             </View>
         </ScalePress>

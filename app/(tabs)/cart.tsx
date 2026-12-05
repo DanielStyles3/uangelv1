@@ -9,6 +9,7 @@ import useAuthStore from "@/store/auth.store";
 import CartItem from "@/components/CartItem";
 import ProductImage from "@/components/ProductImage";
 import QuickAdd from "@/components/QuickAdd";
+import SalePrice from "@/components/SalePrice";
 import ScalePress from "@/components/ScalePress";
 import Skeleton from "@/components/Skeleton";
 import {F, Palette, ThemeScope, shadowFor, useTheme, useThemedStyles} from "@/lib/theme";
@@ -19,6 +20,7 @@ import useFetch from "@/lib/useFetch";
 import useDeliveryFee from "@/lib/useDeliveryFee";
 import {getAppConfig} from "@/lib/appConfig";
 import {priceOnRequest} from "@/lib/catalog";
+import {isSoldOut} from "@/lib/pricing";
 import {CartItemType, MenuItem} from "@/type";
 
 import { notify } from "@/lib/notice";
@@ -45,8 +47,10 @@ const SuggestionCard = ({ item }: { item: MenuItem }) => {
             </View>
             <Text style={styles.sugName} numberOfLines={2}>{item.name}</Text>
             <View style={styles.sugBottom}>
-                <Text style={styles.sugPrice} numberOfLines={1}>{priceOnRequest(item) ? 'Price on request' : formatNaira(item.price)}</Text>
-                {item.is_available !== false && <QuickAdd item={item} size={34} />}
+                {priceOnRequest(item)
+                    ? <Text style={styles.sugPrice} numberOfLines={1}>Price on request</Text>
+                    : <SalePrice item={item} style={styles.sugPrice} stacked />}
+                {!isSoldOut(item) && <QuickAdd item={item} size={34} />}
             </View>
         </ScalePress>
     );

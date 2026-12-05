@@ -10,17 +10,19 @@ import CartBar from "@/components/CartBar";
 import CartButton from "@/components/CartButton";
 import CustomButton from "@/components/CustomButton";
 import PromoCarousel, {PromoSlide} from "@/components/PromoCarousel";
+import ProductBadges from "@/components/ProductBadges";
 import ProductImage from "@/components/ProductImage";
 import QuickAdd from "@/components/QuickAdd";
+import SalePrice from "@/components/SalePrice";
 import ScalePress from "@/components/ScalePress";
 import {getCampaignProgress, getCategories, getChristmasBanner, getHomeProducts, getOrders, getPromotions, HomeProduct} from "@/lib/api";
 import {riseIn} from "@/lib/motion";
 import Skeleton, {ProductCardSkeleton} from "@/components/Skeleton";
 import {F, Palette, shadowFor, ThemeScope, useTheme, useThemedStyles} from "@/lib/theme";
 import {CAMPAIGN_FLYER, campaignDaysLeft, campaignGoal, campaignLive} from "@/constants/campaign";
-import {formatNaira} from "@/lib/format";
 import {priceOnRequest, snapMainCategories, snapProducts, warmCatalog} from "@/lib/catalog";
 import {prefetchThumbs} from "@/lib/images";
+import {isSoldOut} from "@/lib/pricing";
 import useFetch from "@/lib/useFetch";
 import {useAppConfig} from "@/lib/appConfig";
 import useAuthStore from "@/store/auth.store";
@@ -32,6 +34,7 @@ const ORANGE = '#FD652A';
 const INK = '#181C2E';
 const ROW_SIZE = 8;       // products per category row
 const TOP_RATED_SIZE = 10;
+const FEATURED_SIZE = 10;
 
 const greeting = () => {
   const h = new Date().getHours();
@@ -52,7 +55,7 @@ const openProduct = (id: string) => router.push({ pathname: '/menu/[id]', params
  * Home, top to bottom. Each category appears ONCE as a circle; below that the space
  * goes to products customers can add straight from Home.
  *   greeting + delivery area → search → promos → category circles → order again
- *   → top rated → one product row per category → catering & events banner
+ *   → featured → top rated → one product row per category → catering & events banner
  */
 export default function Index() {
   return <ThemeScope><Home /></ThemeScope>;
@@ -95,10 +98,14 @@ function Home() {
 
   const productCategories = useMemo(() => (categories ?? []).filter((c) => c.kind !== 'service'), [categories]);
   const serviceCategories = useMemo(() => (categories ?? []).filter((c) => c.kind === 'service'), [categories]);
-  const exportCategory = useMemo(() => (categories ?? []).find((c) => c.is_export), [categories]);
 
   // Products arrive best-rated first, so slicing keeps each row's best items.
   const topRated = useMemo(() => (products ?? []).slice(0, TOP_RATED_SIZE), [products]);
+  // The admin's picks (Featured switch), in their order (sort_order). The sort is stable and
+  // products arrive best-rated first, so equal sort_orders stay best-rated first.
+  const featured = useMemo(() => (products ?? []).filter((p) => p.is_featured)
+      .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+      .slice(0, FEATURED_SIZE), [products]);
   const rows = useMemo(() => productCategories
       .map((category) => ({
         category,
@@ -108,8 +115,8 @@ function Home() {
     [productCategories, products]);
   // Pull the photos of what Home actually shows onto the phone (not the whole shop).
   useEffect(() => {
-    prefetchThumbs([...topRated, ...rows.flatMap((r) => r.items)].map((p) => p.image_url));
-  }, [topRated, rows]);
+    prefetchThumbs([...featured, ...topRated, ...rows.flatMap((r) => r.items)].map((p) => p.image_url));
+  }, [featured, topRated, rows]);
 
   // Distinct products from the customer's recent paid orders, newest first.
   const orderAgain = useMemo(() => {
@@ -257,23 +264,6 @@ function Home() {
               </ScrollView>
             )}
 
-            {/* Export — foodstuff shipped abroad, priced by quote (the admin's Export category) */}
-            {exportCategory && (
-              <Animated.View entering={riseIn(3)}>
-                <ScalePress style={styles.export} onPress={() => openCategory(exportCategory)}
-                  accessibilityRole="button" accessibilityLabel="Export: Nigerian foodstuff shipped worldwide. Shop Export">
-                  <View style={styles.exportGlobe}><Ionicons name="globe-outline" size={84} color="rgba(159,211,247,0.35)" /></View>
-                  <View style={styles.exportTag}><Text style={styles.exportTagText}>EXPORT · NEW</Text></View>
-                  <Text style={styles.exportTitle}>Nigerian foodstuff,{'\n'}shipped worldwide</Text>
-                  <Text style={styles.exportBody}>Pick products and pack sizes, send your list, and get a quote with shipping.</Text>
-                  <View style={styles.exportBtn}>
-                    <Text style={styles.exportBtnText}>Shop Export</Text>
-                    <Ionicons name="arrow-forward" size={16} color="#0F3B5F" />
-                  </View>
-                </ScalePress>
-              </Animated.View>
-            )}
-
             {/* Order again — only for customers with past paid orders */}
             {orderAgain.length > 0 && (
               <Section title={cfg.texts.orderAgain} subtitle={cfg.texts.orderAgainSub}>
@@ -291,6 +281,15 @@ function Home() {
                   ))}
                 </ScrollView>
               </Section>
+            )}
+
+            {/* Featured — the admin's picks, only when there are some */}
+            {featured.length > 0 && (
+              <ProductRow
+                title="Featured"
+                items={featured}
+                onSeeAll={() => router.push('/search')}
+              />
             )}
 
             {/* Top rated across the whole shop */}
@@ -398,7 +397,7 @@ function ProductRow({ title, note, items, onSeeAll }: {
 
 function ProductCard({ item }: { item: HomeProduct }) {
   const styles = useThemedStyles(makeStyles);
-  const soldOut = item.is_available === false;
+  const soldOut = isSoldOut(item);
   return (
     <ScalePress style={styles.product} onPress={() => openProduct(item.id)} accessibilityLabel={item.name}>
       <View style={[styles.productPhoto, soldOut && { opacity: 0.5 }]}>
@@ -409,12 +408,13 @@ function ProductCard({ item }: { item: HomeProduct }) {
             <Text style={styles.ratingText}>{Number(item.rating).toFixed(1)}</Text>
           </View>
         ) : null}
+        {!soldOut && <ProductBadges item={item} max={2} showLowStock />}
       </View>
       <Text style={styles.productName} numberOfLines={2}>{item.name}</Text>
       <View style={styles.productFoot}>
-        <Text style={[styles.productPrice, priceOnRequest(item) && styles.productAsk]} numberOfLines={1}>
-          {priceOnRequest(item) ? 'Price on request' : formatNaira(item.price)}
-        </Text>
+        {priceOnRequest(item)
+          ? <Text style={[styles.productPrice, styles.productAsk]} numberOfLines={1}>Price on request</Text>
+          : <SalePrice item={item} style={styles.productPrice} stacked />}
         {soldOut ? <Text style={styles.soldOut}>Sold out</Text> : <QuickAdd item={item} size={36} />}
       </View>
     </ScalePress>
@@ -491,13 +491,5 @@ const makeStyles = (p: Palette) => StyleSheet.create({
     borderRadius: 999, paddingHorizontal: 16, paddingVertical: 12, maxWidth: '100%',
   },
   servicesBtnMain: { backgroundColor: ORANGE },
-  export: { marginTop: 22, borderRadius: 26, padding: 18, gap: 8, overflow: 'hidden', backgroundColor: p.dark ? '#12324D' : '#0F3B5F' },
-  exportGlobe: { position: 'absolute', right: -10, top: -10 },
-  exportTag: { alignSelf: 'flex-start', backgroundColor: ORANGE, borderRadius: 9, paddingHorizontal: 9, paddingVertical: 4 },
-  exportTagText: { fontFamily: F.bold, fontSize: 10.5, letterSpacing: 1, color: '#fff' },
-  exportTitle: { fontFamily: F.hBold, fontSize: 21, lineHeight: 26, color: '#fff' },
-  exportBody: { fontFamily: F.medium, fontSize: 13.5, lineHeight: 19, color: '#D6E9F8', maxWidth: '88%' },
-  exportBtn: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4, backgroundColor: '#fff', borderRadius: 999, paddingHorizontal: 16, paddingVertical: 10 },
-  exportBtnText: { fontFamily: F.bold, fontSize: 14, color: '#0F3B5F' },
   servicesBtnText: { fontFamily: F.bold, fontSize: 14, color: p.dark ? p.text : INK, flexShrink: 1 },
 });

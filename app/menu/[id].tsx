@@ -19,8 +19,11 @@ import { exportCount, useExportStore } from "@/store/export.store";
 import { deliveryFeeForCategory, supportWhatsApp } from "@/constants";
 import { getAppConfig } from "@/lib/appConfig";
 import { extraLabel, formatNaira } from "@/lib/format";
+import { effectivePrice, isSoldOut, lowStock } from "@/lib/pricing";
+import ProductBadges from "@/components/ProductBadges";
 import ProductImage from "@/components/ProductImage";
 import QtyStepper from "@/components/QtyStepper";
+import SalePrice from "@/components/SalePrice";
 import { CartCustomization, Customization, MenuItem } from "@/type";
 import Skeleton from "@/components/Skeleton";
 import { F, Palette, ThemeScope, shadowFor, useTheme, useThemedStyles } from "@/lib/theme";
@@ -147,7 +150,11 @@ const SimilarCard = ({ item }: { item: MenuItem }) => {
             <ProductImage imageUrl={item.image_url} className="size-full" resizeMode="cover" />
         </View>
         <Text style={styles.similarName} numberOfLines={2}>{item.name}</Text>
-        <Text style={styles.similarPrice}>{priceOnRequest(item) ? "Price on request" : formatNaira(item.price)}</Text>
+        {priceOnRequest(item)
+            ? <Text style={styles.similarPrice}>Price on request</Text>
+            : isSoldOut(item)
+                ? <Text style={[styles.similarPrice, styles.similarOff]}>Sold out</Text>
+                : <SalePrice item={item} style={styles.similarPrice} stacked />}
     </TouchableOpacity>
     );
 };
@@ -189,8 +196,13 @@ function ProductDetails() {
 
     // How many of each add-on, per item (by add-on id).
     const [addonQty, setAddonQty] = useState<Record<string, number>>({});
-    const [quantity, setQuantity] = useState(1);
+    // What the stepper was set to; capped by the stock left further down.
+    const [pickedQty, setQuantity] = useState(1);
+    // Already in the cart on other lines (counted stock is shared between them).
+    const inCartElsewhere = useCartStore((s) => s.items.reduce((n, i, k) => (i.id === id && k !== editIndex ? n + i.quantity : n), 0));
     const [expanded, setExpanded] = useState(false);
+    // Which photo of the gallery is showing.
+    const [photoIndex, setPhotoIndex] = useState(0);
     const [added, setAdded] = useState(false);
     const addedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     useEffect(() => () => { if (addedTimer.current) clearTimeout(addedTimer.current); }, []);
@@ -205,6 +217,14 @@ function ProductDetails() {
     const heroStyle = useAnimatedStyle(() => ({
         transform: [
             { translateY: interpolate(scrollY.value, [-HERO_H, 0, HERO_H], [-HERO_H / 2, 0, HERO_H * 0.5], Extrapolation.CLAMP) },
+            { scale: interpolate(scrollY.value, [-HERO_H, 0], [2, 1], Extrapolation.CLAMP) },
+        ],
+    }));
+    // Several photos: the gallery scrolls with the page (so it can be swiped), so it moves by the
+    // scroll as well to land exactly where the fixed hero above would be.
+    const galleryStyle = useAnimatedStyle(() => ({
+        transform: [
+            { translateY: interpolate(scrollY.value, [-HERO_H, 0, HERO_H], [-HERO_H * 1.5, 0, HERO_H * 1.5], Extrapolation.CLAMP) },
             { scale: interpolate(scrollY.value, [-HERO_H, 0], [2, 1], Extrapolation.CLAMP) },
         ],
     }));
@@ -239,6 +259,12 @@ function ProductDetails() {
         { title: "Extras", items: addons.filter((c) => c.type === "side") },
     ].filter((s) => s.items.length > 0), [addons]);
     const similar = (similarRaw ?? []).filter((m) => m.id !== id).slice(0, 8);
+    // The main photo, then the extra ones (no blanks, no repeats).
+    const photos = useMemo(
+        () => [...new Set([item?.image_url, ...(item?.images ?? [])].filter((u): u is string => !!u))],
+        [item?.image_url, item?.images],
+    );
+    const gallery = photos.length > 1;
 
     // Skeleton only when we have nothing to show yet (opened from a link, not from a list).
     if (!item && loading) {
@@ -310,13 +336,22 @@ function ProductDetails() {
     // so a required choice or a made-to-order product is never skipped.
     const ready = optionGroups != null && (!subcategoryId || !!subcategory) && (!parentId || !!parentCategory);
     const optionLines = answersToCart(groups, answers);
-    const unitPrice = Number(item.price)
+    // Counted stock (cart only; export orders are quoted): never more than what's left, less what's
+    // already in the cart. Export lists can be big (999); the cart stops at 50.
+    const stockLeft = !exporting && typeof item.stock_qty === "number" ? item.stock_qty - inCartElsewhere : null;
+    const allInCart = stockLeft !== null && stockLeft <= 0 && !isSoldOut(item);
+    const maxQty = exporting ? 999 : Math.max(1, Math.min(50, stockLeft ?? 50));
+    const quantity = Math.max(1, Math.min(pickedQty, maxQty));
+    const fewLeft = lowStock(item);
+    // The sale price when there is one: the cart and export list match what's charged.
+    const unitPrice = effectivePrice(item)
         + selected.reduce((sum, c) => sum + Number(c.price), 0)
         + optionLines.reduce((sum, c) => sum + c.price, 0);
     const total = unitPrice * quantity;
     const longDescription = (item.description ?? "").length > 140;
     const cartCount = getTotalItems();
-    const soldOut = item.is_available === false;
+    // Switched off, none left, or the customer already has every one that's left in the cart.
+    const soldOut = isSoldOut(item) || allInCart;
     const missing = missingRequired(groups, answers);
     const hasChoices = groups.length > 0 || addons.length > 0;
     const pricedOptions = groups.some((g) => g.option_values?.some((v) => Number(v.price) > 0));
@@ -334,7 +369,8 @@ function ProductDetails() {
             .map(([title, list]) => `${title}: ${(list as CartCustomization[]).map(extraLabel).join(", ")}`),
     ];
 
-    const buttonLabel = soldOut ? "Sold out right now"
+    const buttonLabel = allInCart ? `All ${item.stock_qty} left are in your cart`
+        : soldOut ? "Sold out right now"
         : missing.length ? missingLabel(missing[0])
         : exporting ? (priceAsked ? "Add to export list" : `Add to export list · ${formatNaira(total)}`)
         : `${editLine ? "Update item" : "Add to cart"} · ${formatNaira(total)}`;
@@ -347,7 +383,7 @@ function ProductDetails() {
     };
 
     const share = () => {
-        Share.share({ message: `${item.name}${enquiry ? "" : ` – ${formatNaira(item.price)}`} on U Angel Foods. Every order helps feed someone in need.` }).catch(() => {});
+        Share.share({ message: `${item.name}${enquiry ? "" : ` – ${formatNaira(effectivePrice(item))}`} on U Angel Foods. Every order helps feed someone in need.` }).catch(() => {});
     };
 
     // Price on request: the same choices as a normal product, sent with the enquiry instead of added to the cart.
@@ -386,11 +422,11 @@ function ProductDetails() {
         const cartCustomizations: CartCustomization[] = [...optionLines, ...selected];
         if (editLine) {
             // Editing from the cart: that line becomes this, then back to the cart.
-            replaceItem(editIndex, { id: item.id, name: item.name, price: Number(item.price), image_url: item.image_url, emoji: item.emoji, customizations: cartCustomizations }, quantity);
+            replaceItem(editIndex, { id: item.id, name: item.name, price: effectivePrice(item), image_url: item.image_url, emoji: item.emoji, customizations: cartCustomizations }, quantity);
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
             return router.canGoBack() ? router.back() : router.replace('/bag');
         }
-        addItem({ id: item.id, name: item.name, price: Number(item.price), image_url: item.image_url, emoji: item.emoji, customizations: cartCustomizations }, quantity);
+        addItem({ id: item.id, name: item.name, price: effectivePrice(item), image_url: item.image_url, emoji: item.emoji, customizations: cartCustomizations }, quantity);
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
         btnScale.set(withSequence(withSpring(0.94, { damping: 10, stiffness: 400 }), withSpring(1, { damping: 8 })));
         setAdded(true);
@@ -400,11 +436,13 @@ function ProductDetails() {
 
     return (
         <View style={styles.screen}>
-            {/* Hero photo (behind the scrolling sheet) */}
-            <Animated.View style={[styles.hero, heroStyle]}>
-                <ProductImage imageUrl={item.image_url} className="size-full" resizeMode="cover" priority="high" size="full" />
-                <View style={styles.heroShade} />
-            </Animated.View>
+            {/* Hero photo (behind the scrolling sheet). Several photos: the swipeable gallery inside the scroll below. */}
+            {!gallery && (
+                <Animated.View style={[styles.hero, heroStyle]}>
+                    <ProductImage imageUrl={item.image_url} className="size-full" resizeMode="cover" priority="high" size="full" />
+                    <View style={styles.heroShade} />
+                </Animated.View>
+            )}
 
             <Animated.ScrollView
                 ref={scrollRef}
@@ -412,9 +450,31 @@ function ProductDetails() {
                 scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}
                 keyboardShouldPersistTaps="handled"
-                contentContainerStyle={{ paddingTop: HERO_H - 32, paddingBottom: 150 + insets.bottom }}
+                contentContainerStyle={{ paddingTop: gallery ? 0 : HERO_H - 32, paddingBottom: 150 + insets.bottom }}
             >
-                <View style={styles.sheet}>
+                {gallery && (
+                    // Inside the scroll so it can be swiped (the fixed hero sits under the scroll and gets no touches).
+                    <Animated.View style={[styles.gallery, galleryStyle]}>
+                        <FlatList
+                            data={photos}
+                            keyExtractor={(u) => u}
+                            horizontal
+                            pagingEnabled
+                            showsHorizontalScrollIndicator={false}
+                            onMomentumScrollEnd={(e) => setPhotoIndex(Math.round(e.nativeEvent.contentOffset.x / SCREEN_W))}
+                            renderItem={({ item: uri, index }) => (
+                                <View style={{ width: SCREEN_W, height: HERO_H }} accessible accessibilityLabel={`${item.name}, photo ${index + 1} of ${photos.length}`}>
+                                    <ProductImage imageUrl={uri} className="size-full" resizeMode="cover" priority={index === 0 ? "high" : "normal"} size="full" />
+                                </View>
+                            )}
+                        />
+                        <View style={styles.heroShade} pointerEvents="none" />
+                        <View style={styles.dots} pointerEvents="none">
+                            {photos.map((u, i) => <View key={u} style={[styles.dot, i === photoIndex && styles.dotOn]} />)}
+                        </View>
+                    </Animated.View>
+                )}
+                <View style={[styles.sheet, gallery && { marginTop: -32 }]}>
                     <View style={styles.grabber} />
 
                     {/* Title block */}
@@ -431,6 +491,7 @@ function ProductDetails() {
                             </TouchableOpacity>
                         )}
                         <Text style={styles.name}>{item.name}</Text>
+                        <ProductBadges item={item} variant="page" />
                         {exporting && priceAsked ? (
                             <View style={styles.priceRow}>
                                 <Text style={[styles.price, { fontSize: 20 }]}>Price on request</Text>
@@ -443,11 +504,17 @@ function ProductDetails() {
                             </View>
                         ) : (
                             <View style={styles.priceRow}>
-                                <Text style={styles.price}>{pricedOptions ? `From ${formatNaira(item.price)}` : formatNaira(item.price)}</Text>
+                                <SalePrice item={item} style={styles.price} prefix={pricedOptions ? "From " : ""} large />
                                 {pricedOptions && <Text style={styles.priceNote}>price depends on your choices</Text>}
                             </View>
                         )}
-                        {soldOut && (
+                        {fewLeft !== null && !exporting && !enquiry && (
+                            <View style={styles.lowPill}>
+                                <Ionicons name="flame" size={14} color={p.orangeText} />
+                                <Text style={styles.lowText}>Only {fewLeft} left</Text>
+                            </View>
+                        )}
+                        {isSoldOut(item) && (
                             <View style={styles.soldOutPill}>
                                 <Ionicons name="close-circle" size={14} color={p.danger} />
                                 <Text style={styles.soldOutText}>Sold out right now</Text>
@@ -680,16 +747,18 @@ function ProductDetails() {
                 <View style={styles.stepper}>
                     <TouchableOpacity
                         style={styles.stepBtn}
-                        onPress={() => { Haptics.selectionAsync().catch(() => {}); setQuantity((q) => Math.max(1, q - 1)); }}
+                        onPress={() => { Haptics.selectionAsync().catch(() => {}); setQuantity(Math.max(1, quantity - 1)); }}
                         accessibilityLabel="Decrease quantity"
                     >
                         <Ionicons name="remove" size={18} color={p.onStrong} />
                     </TouchableOpacity>
                     <Text style={styles.qty}>{quantity}</Text>
                     <TouchableOpacity
-                        style={[styles.stepBtn, styles.stepBtnPlus]}
-                        onPress={() => { Haptics.selectionAsync().catch(() => {}); setQuantity((q) => Math.min(exporting ? 999 : 50, q + 1)); }}
-                        accessibilityLabel="Increase quantity"
+                        style={[styles.stepBtn, styles.stepBtnPlus, quantity >= maxQty && { opacity: 0.4 }]}
+                        onPress={() => { Haptics.selectionAsync().catch(() => {}); setQuantity(Math.min(maxQty, quantity + 1)); }}
+                        disabled={quantity >= maxQty}
+                        accessibilityLabel={quantity >= maxQty && stockLeft !== null && stockLeft <= 50 ? `Increase quantity, only ${stockLeft} left` : "Increase quantity"}
+                        accessibilityState={{ disabled: quantity >= maxQty }}
                     >
                         <Ionicons name="add" size={18} color={p.onStrong} />
                     </TouchableOpacity>
@@ -730,6 +799,7 @@ const makeStyles = (p: Palette) => StyleSheet.create({
     center: { alignItems: "center", justifyContent: "center", gap: 12 },
 
     hero: { position: "absolute", top: 0, left: 0, right: 0, height: HERO_H, backgroundColor: lt(p, "#FFF3E6", p.skeleton) },
+    gallery: { height: HERO_H, backgroundColor: lt(p, "#FFF3E6", p.skeleton) },
     heroShade: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.06)" },
 
     sheet: { backgroundColor: p.bg, borderTopLeftRadius: 32, borderTopRightRadius: 32, paddingHorizontal: 20, paddingTop: 10, gap: 18, minHeight: 600 },
@@ -743,6 +813,11 @@ const makeStyles = (p: Palette) => StyleSheet.create({
     priceNote: { fontFamily: "Quicksand-SemiBold", fontSize: 13, color: p.muted },
     soldOutPill: { flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", backgroundColor: p.dangerSoft, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 },
     soldOutText: { fontFamily: "Quicksand-Bold", fontSize: 12, color: p.danger },
+    lowPill: { flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", backgroundColor: p.orangeSoft, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 },
+    lowText: { fontFamily: "Quicksand-Bold", fontSize: 12, color: p.orangeText },
+    dots: { position: "absolute", left: 0, right: 0, bottom: 44, flexDirection: "row", justifyContent: "center", gap: 6 },
+    dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: "rgba(255,255,255,0.6)" },
+    dotOn: { width: 18, backgroundColor: "#fff" },
 
     tiles: { flexDirection: "row", gap: 8 },
     tile: { flex: 1, backgroundColor: p.card, ...shadowFor(p), borderRadius: 18, paddingVertical: 11, paddingHorizontal: 6, alignItems: "center", gap: 3 },
@@ -785,6 +860,7 @@ const makeStyles = (p: Palette) => StyleSheet.create({
     similarPhoto: { width: "100%", height: 110, borderRadius: 17, overflow: "hidden", backgroundColor: lt(p, "#FFF3E6", p.skeleton) },
     similarName: { fontFamily: "Quicksand-Bold", fontSize: 13, color: p.text, marginTop: 8, marginHorizontal: 4, minHeight: 34 },
     similarPrice: { fontFamily: F.h, fontSize: 15, color: p.text, marginTop: 2, marginHorizontal: 4 },
+    similarOff: { fontFamily: "Quicksand-Bold", fontSize: 12.5, color: p.faint },
 
     topBarBg: {
         position: "absolute", top: 0, left: 0, right: 0, backgroundColor: p.bg, alignItems: "center",

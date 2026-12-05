@@ -9,18 +9,28 @@
   var A = window.Admin;
   var I = A.icons;
   var GIFT = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7M7.5 8a2.5 2.5 0 0 1 0-5C11 3 12 8 12 8s1-5 4.5-5a2.5 2.5 0 0 1 0 5"/></svg>';
+  var DOWNLOAD = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>';
 
   var IMG_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
   var MAX_BYTES = 15 * 1024 * 1024;   // big camera photos are fine: they're shrunk before upload
   var PAGE = 48;
-  var MENU_COLS = 'id,name,description,image_url,emoji,price,hide_price,rating,calories,protein,is_available,is_campaign,category_id,delivery_fee,delivery_note,affiliate_rate,created_at';
+  // Product tools columns (supabase/product-tools.sql): sale, more photos, stock count, badges, order, Featured.
+  var TOOL_COLS = ',sale_price,sale_ends_at,images,stock_qty,badges,sort_order,is_featured';
+  var BASE_COLS = 'id,name,description,image_url,emoji,price,hide_price,rating,calories,protein,is_available,is_campaign,category_id,delivery_fee,delivery_note,affiliate_rate,created_at';
+  var MENU_COLS = BASE_COLS + TOOL_COLS;
+  var TOOL_KEYS = ['sale_price', 'sale_ends_at', 'images', 'stock_qty', 'badges', 'sort_order', 'is_featured'];
+  var MAX_PHOTOS = 8, MAX_BADGES = 4, BADGE_LEN = 20;
+  var BADGE_PRESETS = ['New', 'Best seller', 'Popular', 'Spicy', 'Vegetarian', 'Limited'];
+  /** True when the database doesn't have the product tools columns yet (product-tools.sql not run). */
+  function missingToolCols(e) { return /sale_price|sale_ends_at|images|stock_qty|badges|sort_order|is_featured/.test(errMsg(e)) && /column|schema cache/i.test(errMsg(e)); }
   // When it arrives (menu.delivery_note). '' = use the category's note.
   var DELIVERY_TIMES = ['', 'Same-day delivery', 'Next-day delivery', 'Delivery varies'];
   /** The category's standard fee (same rule as delivery_fee_for in the database). */
   function standardFee(mainName) { return /^(Groceries & Essentials|The Local Market)$/.test(mainName || '') ? 5000 : 2000; }
 
   var S = null, root = null;
-  var ui = { tab: 'products', q: '', main: '', sub: '', chip: '', sort: 'name', limit: PAGE };
+  // sel: ids ticked for bulk actions; reorder: { catId, ids } while "Reorder" mode is on.
+  var ui = { tab: 'products', q: '', main: '', sub: '', chip: '', sort: 'order', limit: PAGE, sel: new Set(), reorder: null };
 
   function esc(s) { return A.escapeHtml(s == null ? '' : String(s)); }
   function naira(n) { return A.formatNaira(Number(n) || 0); }
@@ -45,11 +55,16 @@
   async function load() {
     var sb = A.sb;
     var since = A.startOfLagosDay(-29).toISOString();
-    var menuQuery = function (cols) { return fetchAll(function () { return sb.from('menu').select(cols).order('name'); }); };
+    var menuQuery = function (cols) { return fetchAll(function () { return sb.from('menu').select(cols).order('name'); }).then(function (rows) { usedCols = cols; return rows; }); };
+    var usedCols = MENU_COLS;
     var r = await Promise.all([
       fetchAll(function () { return sb.from('categories').select('id,name,parent_id,color,image_url,sort_order,kind').order('sort_order', { ascending: true }).order('name'); }),
-      // Works before schema.sql adds is_available (then everything counts as in stock).
-      menuQuery(MENU_COLS).catch(function (e) { if (missingColumn(e)) return menuQuery(MENU_COLS.replace(',is_available', '')); throw e; }),
+      // Works before product-tools.sql (no sale/stock/badges…) and before schema.sql adds is_available.
+      menuQuery(MENU_COLS).catch(function (e) {
+        if (missingToolCols(e)) return menuQuery(BASE_COLS).catch(function (e2) { if (missingColumn(e2)) return menuQuery(BASE_COLS.replace(',is_available', '')); throw e2; });
+        if (missingColumn(e)) return menuQuery(MENU_COLS.replace(',is_available', ''));
+        throw e;
+      }),
       fetchAll(function () { return sb.from('customizations').select('id,name,price,type,max_qty').order('name'); }),
       fetchAll(function () { return sb.from('menu_customizations').select('menu_id,customization_id').order('menu_id'); }),
       // Customer options per product (cakes). Missing table (schema.sql not run yet) = none.
@@ -71,11 +86,66 @@
     S = {
       cats: cats, catById: catById, subsBy: subsBy,
       mains: cats.filter(function (c) { return !c.parent_id && c.kind !== 'service'; }).sort(sortCats),
-      products: r[1].map(function (p) { if (p.is_available === undefined) p.is_available = true; return p; }),
+      products: r[1].map(normProduct),
       customs: r[2], links: r[3], sold: sold, optGroups: r[4] || [],
-      packs: r[6] || [], extraCats: r[7] || []
+      packs: r[6] || [], extraCats: r[7] || [],
+      cols: usedCols, noTools: usedCols.indexOf('sale_price') === -1
     };
   }
+  /** Fills in defaults so the rest of the page can rely on every field being there. */
+  function normProduct(p) {
+    if (p.is_available === undefined) p.is_available = true;
+    if (!Array.isArray(p.images)) p.images = [];
+    if (!Array.isArray(p.badges)) p.badges = [];
+    if (p.sort_order == null) p.sort_order = 0;
+    p.is_featured = !!p.is_featured;
+    if (p.stock_qty === undefined) p.stock_qty = null;
+    if (p.sale_price === undefined) p.sale_price = null;
+    if (p.sale_ends_at === undefined) p.sale_ends_at = null;
+    return p;
+  }
+  /** Drops the product tools fields from a payload when the database doesn't have them yet. */
+  function fitPayload(row) {
+    if (S && S.noTools) TOOL_KEYS.forEach(function (k) { delete row[k]; });
+    return row;
+  }
+  function toolsWarning() { A.toast('Sale price, stock, badges, photos and Featured need supabase/product-tools.sql to be run first.', 'error'); }
+
+  /** The sale is on: a sale price below the price, and its end hasn't passed. */
+  function saleOn(p) {
+    if (p.sale_price == null || p.sale_price === '') return false;
+    var s = Number(p.sale_price), pr = Number(p.price);
+    if (!isFinite(s) || !(s < pr)) return false;
+    return !p.sale_ends_at || new Date(p.sale_ends_at).getTime() > Date.now();
+  }
+  function salePct(price, sale) { price = Number(price); sale = Number(sale); return price > 0 ? Math.round((1 - sale / price) * 100) : 0; }
+  /** Sold out: switched off, or the stock count reached 0. */
+  function soldOut(p) { return p.is_available === false || p.stock_qty === 0; }
+  /** "2026-12-24" → the end of that day in Lagos (UTC+1, no DST), as an ISO time. */
+  function endOfLagosDay(key) { return new Date(key + 'T23:59:59.999+01:00').toISOString(); }
+  /** Display order within a category: sort_order (lower first), then name. */
+  function byShopOrder(a, b) { return (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0) || String(a.name).localeCompare(String(b.name)); }
+  /** "Main > Sub > Group": every level, the main category included (CSV). */
+  function catPath(c) {
+    var names = [];
+    for (var i = 0; c && i < 10; i++) { names.unshift(c.name); c = c.parent_id ? S.catById[c.parent_id] : null; }
+    return names.join(' > ');
+  }
+  /** A name no other product has: "Jollof (copy)", "Jollof (copy 2)"… */
+  function freeName(base) {
+    var taken = {};
+    S.products.forEach(function (x) { taken[norm(x.name)] = true; });
+    if (!taken[norm(base)]) return base;
+    for (var n = 2; n < 1000; n++) { var s = base.replace(/\)$/, ' ' + n + ')'); if (!taken[norm(s)]) return s; }
+    return base + ' ' + Date.now();
+  }
+  /** Runs async jobs a few at a time; resolves with their results in order. */
+  async function inBatches(items, size, fn) {
+    var out = [];
+    for (var i = 0; i < items.length; i += size) out = out.concat(await Promise.all(items.slice(i, i + size).map(fn)));
+    return out;
+  }
+  function chunks(list, size) { var out = []; for (var i = 0; i < list.length; i += size) out.push(list.slice(i, i + size)); return out; }
 
   function subOf(p) { return S.catById[p.category_id] || null; }
   /** The top category of a branch (any depth: Local Market › Fruits & Vegetables › Fruits › Bananas). */
@@ -172,15 +242,19 @@
   function renderAll() {
     if (!root) return;
     var shop = shopProducts(), xmas = xmasProducts();
-    var off = shop.filter(function (p) { return p.is_available === false; }).length;
+    var off = shop.filter(soldOut).length;
     var nophoto = shop.filter(function (p) { return !p.image_url; }).length;
+    var feat = shop.filter(function (p) { return p.is_featured; }).length;
+    var onSale = shop.filter(saleOn).length;
     root.innerHTML =
       '<div class="page-head pp-head"><div><h1>Products</h1><p class="pp-sub">' + plural(shop.length, 'product') + ' · ' + plural(xmas.length, 'pre-order package') + ' · ' + plural(S.customs.length, 'add-on') + '</p></div>' +
         '<div class="actions">' +
           (ui.tab === 'xmas'
             ? '<button type="button" class="btn btn-primary" data-new-xmas>' + I.plus + 'New pre-order package</button>'
             : ui.tab === 'products'
-            ? '<button type="button" class="btn btn-primary" data-new>' + I.plus + 'New product</button>'
+            ? '<button type="button" class="btn btn-ghost" data-export title="Download every product as a spreadsheet (CSV) for Excel">' + DOWNLOAD + 'Export</button>' +
+              '<button type="button" class="btn btn-ghost" data-import title="Update or add products from a CSV spreadsheet">' + I.upload + 'Import</button>' +
+              '<button type="button" class="btn btn-primary" data-new>' + I.plus + 'New product</button>'
             : '<button type="button" class="btn btn-primary" data-new-addon>' + I.plus + 'New add-on</button>') +
         '</div></div>' +
       '<div class="pp-tabs" role="tablist">' +
@@ -195,12 +269,13 @@
             '<select class="select" data-sub aria-label="Subcategory"' + (ui.main ? '' : ' disabled') + '><option value="">' + (ui.main ? 'All subcategories' : 'Pick a category first') + '</option>' +
               (ui.main ? branchOptions(ui.main, ui.sub) : '') + '</select>' +
             '<select class="select" data-sort aria-label="Sort">' +
-              [['name', 'Name A–Z'], ['sold', 'Best selling (30 days)'], ['price_asc', 'Price: low to high'], ['price_desc', 'Price: high to low'], ['newest', 'Newest first']].map(function (o) {
+              [['order', 'Shop order'], ['name', 'Name A–Z'], ['sold', 'Best selling (30 days)'], ['price_asc', 'Price: low to high'], ['price_desc', 'Price: high to low'], ['newest', 'Newest first']].map(function (o) {
                 return '<option value="' + o[0] + '"' + (ui.sort === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
               }).join('') + '</select></div>' +
           '<div class="pp-chips" role="group" aria-label="Quick filters">' +
             chip('', 'All', shop.length) + chip('off', 'Sold out', off, true) + chip('nophoto', 'Missing photo', nophoto, true) + chip('best', 'Best sellers', bestIds().length) +
-          '</div><div data-results></div>'
+            chip('feat', '★ Featured', feat) + chip('sale', 'On sale', onSale) +
+          '</div><div data-results></div><div data-bulk></div>'
         : ui.tab === 'xmas' ? '<div data-xmas></div>' : '<div data-addons></div>');
     if (ui.tab === 'products') renderResults(); else if (ui.tab === 'xmas') renderXmas(); else renderAddons();
   }
@@ -254,12 +329,15 @@
         });
         if (!hit) return false;
       }
-      if (ui.chip === 'off' && p.is_available !== false) return false;
+      if (ui.chip === 'off' && !soldOut(p)) return false;
       if (ui.chip === 'nophoto' && p.image_url) return false;
+      if (ui.chip === 'feat' && !p.is_featured) return false;
+      if (ui.chip === 'sale' && !saleOn(p)) return false;
       if (best && best.indexOf(p.id) === -1) return false;
       return true;
     });
     var by = {
+      order: byShopOrder,
       name: function (a, b) { return String(a.name).localeCompare(String(b.name)); },
       sold: function (a, b) { return (S.sold[b.id] || 0) - (S.sold[a.id] || 0) || String(a.name).localeCompare(String(b.name)); },
       price_asc: function (a, b) { return (Number(a.price) || 0) - (Number(b.price) || 0); },
@@ -269,31 +347,147 @@
     return list.sort(by);
   }
 
+  /** The category the list is narrowed to (for "Reorder"), or null. */
+  function reorderCat() { var id = ui.sub || ui.main; return id && S.catById[id] ? S.catById[id] : null; }
+  /** Products placed in that category (or inside it), in shop order. "Also show in" ones keep their own order. */
+  function reorderList(catId) { return shopProducts().filter(function (p) { return inBranch(p.category_id, catId); }).sort(byShopOrder); }
+
   function renderResults() {
     var box = root.querySelector('[data-results]');
+    if (!box) return;
+    if (ui.reorder) { renderReorder(box); renderBulk(); return; }
     var list = filtered(), shown = list.slice(0, ui.limit);
+    // Ticked products that are no longer in the list stay ticked (the count in the toolbar says how many).
     if (!list.length) {
       box.innerHTML = A.emptyState(S.products.length ? 'No products match' : 'No products yet',
         S.products.length ? 'Try a different search or clear the filters.' : 'Add your first product with “New product”.', I.box);
+      renderBulk();
       return;
     }
-    box.innerHTML = '<div class="pp-grid">' + shown.map(cardHtml).join('') +
+    var allOn = list.every(function (p) { return ui.sel.has(p.id); });
+    var rc = reorderCat();
+    box.innerHTML =
+      '<div class="pp-listbar"><label class="pp-selall"><input type="checkbox" data-sel-all' + (allOn ? ' checked' : '') + '> Select all shown <b>' + list.length + '</b></label>' +
+        (rc ? '<button type="button" class="btn btn-ghost btn-sm" data-reorder title="Change the order products appear in ' + esc(fullPath(rc)) + '">↕ Reorder ' + esc(rc.name) + '</button>' : '<span class="pp-listbar-tip">Pick a category to change the order products show in.</span>') +
+      '</div>' +
+      '<div class="pp-grid">' + shown.map(cardHtml).join('') +
       (!ui.chip && !ui.q ? '<button type="button" class="pp-new" data-new><span>+</span>New product</button>' : '') + '</div>' +
       (shown.length < list.length ? '<div class="pp-more"><span>Showing ' + shown.length + ' of ' + list.length + '</span><button type="button" class="btn btn-ghost btn-sm" data-more>Show more</button></div>' : '');
+    renderBulk();
   }
+
+  /* ---------------- Product order ("Reorder") ---------------- */
+
+  function startReorder() {
+    var c = reorderCat();
+    if (!c) return;
+    if (S.noTools) { toolsWarning(); return; }
+    var list = reorderList(c.id);
+    if (list.length < 2) { A.toast('There’s nothing to reorder in ' + c.name + ' yet.', 'info'); return; }
+    ui.reorder = { catId: c.id, ids: list.map(function (p) { return p.id; }), start: list.map(function (p) { return p.id; }).join(',') };
+    ui.sel.clear();
+    renderResults();
+    var first = root.querySelector('[data-ro-save]'); if (first) first.focus();
+  }
+  function renderReorder(box) {
+    var R = ui.reorder, c = S.catById[R.catId], byId = {};
+    S.products.forEach(function (p) { byId[p.id] = p; });
+    R.ids = R.ids.filter(function (id) { return byId[id]; });
+    var n = R.ids.length, changed = R.ids.join(',') !== R.start;
+    box.innerHTML =
+      '<div class="pp-ro-head"><div><b>Order in ' + esc(c ? fullPath(c) : 'this category') + '</b>' +
+          '<small>Drag the rows, or use ↑ ↓. Customers see the products in this order (top first). Products that only show here through “Also show in” keep their own order.</small></div>' +
+        '<div class="pp-ro-acts"><button type="button" class="btn btn-ghost btn-sm" data-ro-az>Sort A–Z</button>' +
+          '<button type="button" class="btn btn-ghost btn-sm" data-ro-cancel>Cancel</button>' +
+          '<button type="button" class="btn btn-primary btn-sm" data-ro-save' + (changed ? '' : ' disabled') + '>Save order</button></div></div>' +
+      '<ol class="pp-ro" aria-label="Product order">' + R.ids.map(function (id, i) {
+        var p = byId[id], photo = photoOf(p);
+        return '<li class="pp-ro-row" draggable="true" data-ro-id="' + esc(id) + '">' +
+          '<span class="pp-ro-grip" aria-hidden="true">⋮⋮</span><span class="pp-ro-n">' + (i + 1) + '</span>' +
+          '<span class="pp-ro-img" style="background:' + esc(colorOf(p)) + '1a">' + (photo ? '<img src="' + esc(photo) + '" alt="" loading="lazy" data-pid="' + esc(p.id) + '">' : '') + '</span>' +
+          '<span class="pp-ro-name"><b>' + esc(p.name) + '</b><small>' + esc(pathName(subOf(p)) || '') + '</small></span>' +
+          '<button type="button" class="cg-icon sm" data-ro-move="' + i + '" data-dir="-1" aria-label="Move ' + esc(p.name) + ' up"' + (i === 0 ? ' disabled' : '') + '>↑</button>' +
+          '<button type="button" class="cg-icon sm" data-ro-move="' + i + '" data-dir="1" aria-label="Move ' + esc(p.name) + ' down"' + (i === n - 1 ? ' disabled' : '') + '>↓</button></li>';
+      }).join('') + '</ol>';
+  }
+  function moveReorder(from, to, focusDir) {
+    var ids = ui.reorder.ids;
+    if (to < 0 || to >= ids.length || from === to) return;
+    ids.splice(to, 0, ids.splice(from, 1)[0]);
+    renderResults();
+    if (focusDir) {
+      var b = root.querySelector('[data-ro-move="' + to + '"][data-dir="' + focusDir + '"]');
+      if (!b || b.disabled) b = root.querySelector('[data-ro-move="' + to + '"]:not([disabled])');
+      if (b) b.focus();
+    }
+  }
+  async function saveReorder(btn) {
+    var ids = ui.reorder.ids, byId = {};
+    S.products.forEach(function (p) { byId[p.id] = p; });
+    var todo = ids.map(function (id, i) { return { id: id, order: (i + 1) * 10 }; })
+      .filter(function (x) { return byId[x.id] && Number(byId[x.id].sort_order) !== x.order; });
+    A.setLoading(btn, true, 'Saving…');
+    var res = await inBatches(todo, 10, function (x) {
+      return A.sb.from('menu').update({ sort_order: x.order }).eq('id', x.id).then(function (r) { if (!r.error) byId[x.id].sort_order = x.order; return r; });
+    });
+    var bad = res.filter(function (r) { return r.error; });
+    if (bad.length) { A.setLoading(btn, false); A.toast('Couldn’t save the order of ' + plural(bad.length, 'product') + ': ' + errMsg(bad[0].error), 'error'); return; }
+    ui.reorder = null;
+    ui.sort = 'order';
+    A.toast('Order saved', 'success');
+    renderAll();
+  }
+  var dragId = null;
+  function onDragStart(e) {
+    var li = e.target.closest && e.target.closest('[data-ro-id]');
+    if (!li || !ui.reorder) return;
+    dragId = li.getAttribute('data-ro-id');
+    li.classList.add('dragging');
+    try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragId); } catch (x) { /* ignore */ }
+  }
+  function onDragOver(e) {
+    if (!dragId) return;
+    var li = e.target.closest && e.target.closest('[data-ro-id]');
+    if (!li) return;
+    e.preventDefault();
+    root.querySelectorAll('.pp-ro-row.over').forEach(function (x) { if (x !== li) x.classList.remove('over'); });
+    li.classList.add('over');
+  }
+  function onDrop(e) {
+    if (!dragId) return;
+    var li = e.target.closest && e.target.closest('[data-ro-id]');
+    e.preventDefault();
+    var ids = ui.reorder ? ui.reorder.ids : [];
+    var from = ids.indexOf(dragId), to = li ? ids.indexOf(li.getAttribute('data-ro-id')) : -1;
+    dragId = null;
+    if (from !== -1 && to !== -1) moveReorder(from, to); else renderResults();
+  }
+  function onDragEnd() { if (dragId) { dragId = null; if (ui.reorder) renderResults(); } }
 
   function cardHtml(p) {
     var sub = subOf(p), main = mainOf(p), photo = photoOf(p), on = p.is_available !== false, n = S.sold[p.id] || 0;
-    var tag = !on ? '<span class="pp-tag out">Sold out</span>' : !p.image_url ? '<span class="pp-tag warn" title="Showing the subcategory photo">No own photo</span>' : '';
-    return '<article class="pp-card' + (on ? '' : ' off') + '">' +
+    var out = soldOut(p), sale = !p.hide_price && saleOn(p), shop = !p.is_campaign;
+    var tag = out ? '<span class="pp-tag out">Sold out</span>' : !p.image_url ? '<span class="pp-tag warn" title="Showing the subcategory photo">No own photo</span>' : '';
+    var left = (p.is_featured && shop ? '<span class="pp-tag feat" title="Shows in Featured on the app’s Home">★ Featured</span>' : '') +
+      (sale ? '<span class="pp-tag sale">−' + salePct(p.price, p.sale_price) + '%</span>' : '') +
+      (p.rating ? '<span class="pp-tag">★ ' + Number(p.rating).toFixed(1) + '</span>' : '');
+    var picked = shop && ui.sel.has(p.id);
+    return '<article class="pp-card' + (out ? ' off' : '') + (shop ? ' pickable' : '') + (picked ? ' picked' : '') + '">' +
+      (shop ? '<label class="pp-pick" title="Select for bulk actions"><input type="checkbox" data-pick-id="' + esc(p.id) + '"' + (picked ? ' checked' : '') + ' aria-label="Select ' + esc(p.name) + '"></label>' : '') +
       '<button type="button" class="pp-img" data-edit="' + esc(p.id) + '" aria-label="Edit ' + esc(p.name) + '" style="background:' + esc(colorOf(p)) + '1a">' +
         (photo ? '<img src="' + esc(photo) + '" alt="" loading="lazy"' + (p.image_url ? '' : ' class="fallback"') + ' data-pid="' + esc(p.id) + '">' : '<span class="pp-noimg">' + esc((p.name || '?').charAt(0)) + '</span>') +
-        '<span class="pp-badges">' + (p.rating ? '<span class="pp-tag">★ ' + Number(p.rating).toFixed(1) + '</span>' : '<span></span>') + tag + '</span></button>' +
+        '<span class="pp-badges"><span class="pp-tags-l">' + left + '</span>' + tag + '</span>' +
+        (p.images && p.images.length ? '<span class="pp-tag pp-morepics" title="' + plural(p.images.length, 'more photo') + '">+' + p.images.length + ' photo' + (p.images.length === 1 ? '' : 's') + '</span>' : '') +
+      '</button>' +
       '<div class="pp-body"><b>' + esc(p.name) + '</b>' +
         (p.is_campaign
           ? '<small style="color:#C8102E;font-weight:700">Christmas pre-order · no delivery</small>'
           : '<small>' + esc(main ? main.name : 'No category') + (sub && sub.parent_id ? ' › ' + esc(sub.name) : '') + '</small>') +
-        '<div class="pp-row"><span class="pp-price">' + esc(p.hide_price ? 'Price on request' : naira(p.price)) + '</span><span class="pp-sold">' + n + ' sold · 30d</span></div>' +
+        (shop && p.badges && p.badges.length ? '<div class="pp-bdgs">' + p.badges.map(function (b) { return '<span>' + esc(b) + '</span>'; }).join('') + '</div>' : '') +
+        '<div class="pp-row"><span class="pp-price">' + (p.hide_price ? 'Price on request'
+          : sale ? '<s>' + esc(naira(p.price)) + '</s> ' + esc(naira(p.sale_price)) : esc(naira(p.price))) + '</span><span class="pp-sold">' + n + ' sold · 30d</span></div>' +
+        (sale && p.sale_ends_at ? '<small class="pp-saleend">Sale ends ' + esc(A.formatDate(p.sale_ends_at)) + '</small>' : '') +
+        (shop && p.stock_qty != null ? '<small class="pp-stockn' + (p.stock_qty === 0 ? ' zero' : p.stock_qty <= 5 ? ' low' : '') + '">' + (p.stock_qty === 0 ? 'Sold out · 0 left' : esc(A.formatNumber(p.stock_qty)) + ' in stock') + '</small>' : '') +
         (!p.is_campaign && (p.delivery_fee != null || p.delivery_note || p.affiliate_rate != null)
           ? '<div class="pp-custom">' +
               (p.delivery_fee != null ? '<span>Delivery ' + esc(naira(p.delivery_fee)) + '</span>' : '') +
@@ -310,7 +504,8 @@
             '</div>';
         })() +
         '<div class="pp-row"><button type="button" class="pp-switch" role="switch" aria-checked="' + on + '" data-stock="' + esc(p.id) + '" aria-label="' + esc(p.name) + ' in stock"><i></i>' + (on ? 'In stock' : 'Sold out') + '</button>' +
-          '<button type="button" class="btn btn-ghost btn-sm" data-edit="' + esc(p.id) + '">Edit</button></div>' +
+          '<span class="pp-card-acts">' + (shop ? '<button type="button" class="cg-icon sm" data-dup="' + esc(p.id) + '" aria-label="Duplicate ' + esc(p.name) + '" title="Duplicate">⧉</button>' : '') +
+          '<button type="button" class="btn btn-ghost btn-sm" data-edit="' + esc(p.id) + '">Edit</button></span></div>' +
         (hasOptionsUI(p) ? '<button type="button" class="btn btn-ghost btn-sm pp-optbtn" data-options="' + esc(p.id) + '" style="margin-top:6px;width:100%;justify-content:center">Sizes &amp; options</button>' : '') +
         '</div></article>';
   }
@@ -342,27 +537,309 @@
     var b = e.target.closest('button');
     if (!b || !root.contains(b) || b.disabled) return;
     var v;
-    if ((v = b.getAttribute('data-tab'))) { ui.tab = v; renderAll(); return; }
+    if ((v = b.getAttribute('data-tab'))) { ui.tab = v; ui.reorder = null; renderAll(); return; }
+    if (b.hasAttribute('data-export')) return exportCsv();
+    if (b.hasAttribute('data-import')) return pickImport();
+    if ((v = b.getAttribute('data-dup'))) { var pd = S.products.find(function (x) { return x.id === v; }); if (pd) duplicateProduct(pd, b); return; }
+    if ((v = b.getAttribute('data-bulk-do'))) return bulkAction(v, b);
+    if (b.hasAttribute('data-sel-clear')) { ui.sel.clear(); renderResults(); return; }
+    if (b.hasAttribute('data-reorder')) return startReorder();
+    if (b.hasAttribute('data-ro-cancel')) { ui.reorder = null; renderResults(); return; }
+    if (b.hasAttribute('data-ro-save')) return saveReorder(b);
+    if (b.hasAttribute('data-ro-az')) {
+      var byN = {}; S.products.forEach(function (x) { byN[x.id] = x.name; });
+      ui.reorder.ids.sort(function (a, c) { return String(byN[a]).localeCompare(String(byN[c])); });
+      renderResults(); return;
+    }
+    if ((v = b.getAttribute('data-ro-move'))) { moveReorder(Number(v), Number(v) + Number(b.getAttribute('data-dir')), b.getAttribute('data-dir')); return; }
     if (b.hasAttribute('data-new')) return openProduct(null);
     if (b.hasAttribute('data-new-xmas')) return openProduct(null, { giving: true });
     if (b.hasAttribute('data-new-addon')) return openAddon(null);
     if ((v = b.getAttribute('data-edit'))) { var p = S.products.find(function (x) { return x.id === v; }); if (p) openProduct(p); return; }
     if ((v = b.getAttribute('data-stock'))) { var ps = S.products.find(function (x) { return x.id === v; }); if (ps) toggleStock(ps, b); return; }
     if ((v = b.getAttribute('data-options'))) { var po = S.products.find(function (x) { return x.id === v; }); if (po) openOptions(po, function () { renderResults(); }); return; }
-    if (b.hasAttribute('data-chip')) { ui.chip = b.getAttribute('data-chip'); ui.limit = PAGE; renderAll(); return; }
+    if (b.hasAttribute('data-chip')) { ui.chip = b.getAttribute('data-chip'); ui.limit = PAGE; ui.reorder = null; renderAll(); return; }
     if (b.hasAttribute('data-more')) { ui.limit += PAGE; renderResults(); return; }
     if ((v = b.getAttribute('data-aedit'))) { var c = S.customs.find(function (x) { return x.id === v; }); if (c) openAddon(c); return; }
     if ((v = b.getAttribute('data-adel'))) { var cd = S.customs.find(function (x) { return x.id === v; }); if (cd) deleteAddon(cd); return; }
   }
   function onInput(e) {
-    if (e.target.matches('[data-q]')) { ui.q = e.target.value; ui.limit = PAGE; renderResultsSoon(); }
+    if (e.target.matches('[data-q]')) { ui.q = e.target.value; ui.limit = PAGE; ui.reorder = null; renderResultsSoon(); }
   }
   var renderResultsSoon = A.debounce(function () { if (root && root.querySelector('[data-results]')) renderResults(); }, 150);
   function onChange(e) {
     var t = e.target;
-    if (t.matches('[data-main]')) { ui.main = t.value; ui.sub = ''; ui.limit = PAGE; renderAll(); var m = root.querySelector('[data-main]'); if (m) m.focus(); }
-    else if (t.matches('[data-sub]')) { ui.sub = t.value; ui.limit = PAGE; renderResults(); }
+    if (t.matches('[data-main]')) { ui.main = t.value; ui.sub = ''; ui.limit = PAGE; ui.reorder = null; renderAll(); var m = root.querySelector('[data-main]'); if (m) m.focus(); }
+    else if (t.matches('[data-sub]')) { ui.sub = t.value; ui.limit = PAGE; ui.reorder = null; renderResults(); }
     else if (t.matches('[data-sort]')) { ui.sort = t.value; renderResults(); }
+    else if (t.matches('[data-pick-id]')) {
+      var id = t.getAttribute('data-pick-id');
+      if (t.checked) ui.sel.add(id); else ui.sel['delete'](id);
+      var card = t.closest('.pp-card'); if (card) card.classList.toggle('picked', t.checked);
+      var all = root.querySelector('[data-sel-all]');
+      if (all) all.checked = filtered().every(function (p) { return ui.sel.has(p.id); });
+      renderBulk();
+    }
+    else if (t.matches('[data-sel-all]')) {
+      filtered().forEach(function (p) { if (t.checked) ui.sel.add(p.id); else ui.sel['delete'](p.id); });
+      root.querySelectorAll('[data-pick-id]').forEach(function (c) { c.checked = ui.sel.has(c.getAttribute('data-pick-id')); var cd = c.closest('.pp-card'); if (cd) cd.classList.toggle('picked', c.checked); });
+      renderBulk();
+    }
+  }
+
+  /* ---------------- Bulk actions ---------------- */
+
+  function selectedProducts() {
+    var out = [];
+    S.products.forEach(function (p) { if (ui.sel.has(p.id) && !p.is_campaign) out.push(p); });
+    // Forget ids that are gone (deleted elsewhere).
+    if (out.length !== ui.sel.size) ui.sel = new Set(out.map(function (p) { return p.id; }));
+    return out;
+  }
+  function renderBulk() {
+    var box = root && root.querySelector('[data-bulk]');
+    if (!box) return;
+    var n = ui.reorder ? 0 : selectedProducts().length;
+    if (!n) { box.innerHTML = ''; return; }
+    var B = function (act, label, extra) { return '<button type="button" class="btn btn-ghost btn-sm" data-bulk-do="' + act + '"' + (extra || '') + '>' + label + '</button>'; };
+    box.innerHTML = '<div class="pp-bulk" role="region" aria-label="Bulk actions">' +
+      '<span class="pp-bulk-n" aria-live="polite"><b>' + n + '</b> selected</span>' +
+      '<button type="button" class="btn btn-ghost btn-sm pp-bulk-clear" data-sel-clear>Clear</button>' +
+      '<span class="pp-bulk-acts">' +
+        B('instock', 'Mark in stock') + B('soldout', 'Mark sold out') + B('feature', '★ Feature') + B('unfeature', 'Unfeature') +
+        B('move', 'Move to category…') + B('price', 'Change price…') + B('stock', 'Set stock…') +
+        B('delete', 'Delete…', ' style="color:var(--red)"') +
+      '</span></div>';
+  }
+  /** Same change for many products: .in('id', …) in chunks of 100. Returns { done: ids, error }. */
+  async function bulkUpdate(ids, patch) {
+    var done = [], error = null;
+    for (var i = 0, parts = chunks(ids, 100); i < parts.length; i++) {
+      var res = await A.sb.from('menu').update(patch).in('id', parts[i]);
+      if (res.error) { error = res.error; break; }
+      done = done.concat(parts[i]);
+    }
+    var byId = {}; done.forEach(function (id) { byId[id] = true; });
+    S.products.forEach(function (p) { if (byId[p.id]) Object.assign(p, patch); });
+    return { done: done, error: error };
+  }
+  function finishBulk(r, okMsg, total) {
+    if (r.error) A.toast((r.done.length ? 'Updated ' + r.done.length + ' of ' + total + '. ' : '') + 'Couldn’t update the rest: ' + errMsg(r.error), 'error');
+    else A.toast(okMsg, 'success');
+    if (!r.error) ui.sel.clear();
+    renderAll();
+  }
+  async function bulkAction(act, btn) {
+    var list = selectedProducts(), ids = list.map(function (p) { return p.id; }), n = ids.length;
+    if (!n) return;
+    var needTools = ['feature', 'unfeature', 'stock'].indexOf(act) !== -1;
+    if (needTools && S.noTools) { toolsWarning(); return; }
+    var r;
+    if (act === 'instock' || act === 'soldout') {
+      var on = act === 'instock';
+      A.setLoading(btn, true, 'Saving…');
+      r = await bulkUpdate(ids, { is_available: on });
+      var zero = on ? list.filter(function (p) { return p.stock_qty === 0; }).length : 0;
+      finishBulk(r, on ? plural(n, 'product') + ' marked in stock' + (zero ? '. ' + plural(zero, 'product') + ' still show Sold out because their stock count is 0: use “Set stock…”.' : '') : plural(n, 'product') + ' marked sold out', n);
+      return;
+    }
+    if (act === 'feature' || act === 'unfeature') {
+      A.setLoading(btn, true, 'Saving…');
+      r = await bulkUpdate(ids, { is_featured: act === 'feature' });
+      finishBulk(r, act === 'feature' ? plural(n, 'product') + ' now in Featured on the app’s Home' : plural(n, 'product') + ' removed from Featured', n);
+      return;
+    }
+    if (act === 'move') return bulkMove(list);
+    if (act === 'price') return bulkPrice(list);
+    if (act === 'stock') return bulkStock(list);
+    if (act === 'delete') return bulkDelete(list);
+  }
+  function bulkMove(list) {
+    var f = document.createElement('form'); f.className = 'cg-form'; f.noValidate = true;
+    f.innerHTML = '<div class="field"><label for="pp-bm-cat">Move ' + plural(list.length, 'product') + ' to</label>' +
+      '<select id="pp-bm-cat" class="select" name="cat"><option value="">Choose a category…</option>' +
+        allShopCats().map(function (c) { return '<option value="' + esc(c.id) + '">' + esc(fullPath(c)) + '</option>'; }).join('') + '</select>' +
+      '<span class="cg-help">This becomes their main category. “Also show in” categories stay as they are.</span>' +
+      '<span class="cg-err" data-err="cat" role="alert"></span></div><button type="submit" hidden></button>';
+    var warn = function () {
+      var id = f.elements.cat.value, el = f.querySelector('[data-err="cat"]');
+      el.innerHTML = id && levelWarning(id) ? levelWarning(id) : '';
+      el.style.color = '#B45309';
+    };
+    f.elements.cat.addEventListener('change', warn);
+    async function go(close) {
+      var id = f.elements.cat.value;
+      if (!id) { f.elements.cat.focus(); return; }
+      var r = await bulkUpdate(list.map(function (p) { return p.id; }), { category_id: id });
+      close();
+      finishBulk(r, plural(r.done.length, 'product') + ' moved to ' + fullPath(S.catById[id]), list.length);
+    }
+    var mm = A.modal({ title: 'Move to category', body: f, actions: [
+      { label: 'Cancel', variant: 'ghost', onClick: function (close) { close(); } },
+      { label: 'Move', variant: 'primary', loadingLabel: 'Moving…', onClick: function (close) { return go(close); } }
+    ] });
+    f.addEventListener('submit', function (e) { e.preventDefault(); mm.el.querySelector('.modal-actions .btn-primary').click(); });
+  }
+  function bulkPrice(list) {
+    var f = document.createElement('form'); f.className = 'cg-form'; f.noValidate = true;
+    f.innerHTML =
+      '<div class="field"><span class="cg-lbl" id="pp-bp-l">How to change the price of ' + plural(list.length, 'product') + '</span>' +
+        '<div class="pp-bp-modes" role="radiogroup" aria-labelledby="pp-bp-l">' +
+          [['set', 'Set to ₦'], ['pct_up', 'Raise by %'], ['pct_down', 'Lower by %'], ['amt_up', 'Raise by ₦'], ['amt_down', 'Lower by ₦']].map(function (o, i) {
+            return '<label class="pp-addon"><input type="radio" name="mode" value="' + o[0] + '"' + (i === 0 ? ' checked' : '') + '> ' + o[1] + '</label>';
+          }).join('') + '</div></div>' +
+      '<div class="field"><label for="pp-bp-v">Amount</label><input id="pp-bp-v" name="val" class="input" inputmode="decimal" autocomplete="off" placeholder="e.g. 3500">' +
+        '<span class="cg-help">Prices are rounded to whole naira and never go below ₦0. A sale price that would no longer be below the new price is removed.</span>' +
+        '<span class="cg-err" data-err="val" role="alert"></span></div>' +
+      '<div class="field"><span class="cg-lbl">Preview</span><div class="pp-bp-prev" data-prev aria-live="polite"><span class="cg-help">Enter an amount.</span></div></div>' +
+      '<button type="submit" hidden></button>';
+    function newPrice(p) {
+      var mode = f.elements.mode.value, raw = String(f.elements.val.value).replace(/[,\s₦%]/g, ''), v = Number(raw);
+      if (!raw || !isFinite(v) || v < 0) return null;
+      var old = Number(p.price) || 0, x;
+      if (mode === 'set') x = v;
+      else if (mode === 'pct_up') x = old * (1 + v / 100);
+      else if (mode === 'pct_down') x = old * (1 - v / 100);
+      else if (mode === 'amt_up') x = old + v;
+      else x = old - v;
+      return Math.max(0, Math.round(x));
+    }
+    function paint() {
+      var box = f.querySelector('[data-prev]'), sample = list.slice(0, 4);
+      if (newPrice(list[0]) == null) { box.innerHTML = '<span class="cg-help">Enter an amount.</span>'; return; }
+      var drops = list.filter(function (p) { var np = newPrice(p); return p.sale_price != null && Number(p.sale_price) >= np; }).length;
+      box.innerHTML = sample.map(function (p) {
+        return '<div><span>' + esc(p.name) + '</span><b>' + esc(naira(p.price)) + ' → ' + esc(naira(newPrice(p))) + '</b></div>';
+      }).join('') + (list.length > sample.length ? '<small>…and ' + plural(list.length - sample.length, 'more product') + '</small>' : '') +
+        (drops ? '<small class="pp-bp-warn">' + plural(drops, 'sale') + ' will be removed (sale price no longer below the price).</small>' : '');
+    }
+    f.addEventListener('input', function () { f.querySelector('[data-err="val"]').textContent = ''; paint(); });
+    f.addEventListener('change', paint);
+    async function go(close) {
+      if (newPrice(list[0]) == null) { f.querySelector('[data-err="val"]').textContent = 'Enter an amount, e.g. 3500 or 10.'; f.elements.val.focus(); return; }
+      var rows = list.map(function (p) {
+        var np = newPrice(p), patch = { price: np };
+        if (p.sale_price != null && Number(p.sale_price) >= np) { patch.sale_price = null; patch.sale_ends_at = null; }
+        return { p: p, patch: fitPayload(patch) };
+      }).filter(function (x) { return Number(x.p.price) !== x.patch.price || 'sale_price' in x.patch; });
+      // Each product gets its own price: small parallel batches of single-row updates.
+      var res = await inBatches(rows, 10, function (x) {
+        return A.sb.from('menu').update(x.patch).eq('id', x.p.id).then(function (r) { if (!r.error) Object.assign(x.p, x.patch); return r; });
+      });
+      var bad = res.filter(function (r) { return r.error; });
+      close();
+      if (bad.length) A.toast('Updated ' + (rows.length - bad.length) + ' of ' + rows.length + '. Couldn’t update the rest: ' + errMsg(bad[0].error), 'error');
+      else { A.toast(rows.length ? 'New prices saved for ' + plural(rows.length, 'product') : 'No prices changed', 'success'); ui.sel.clear(); }
+      renderAll();
+    }
+    var mm = A.modal({ title: 'Change price', body: f, actions: [
+      { label: 'Cancel', variant: 'ghost', onClick: function (close) { close(); } },
+      { label: 'Apply', variant: 'primary', loadingLabel: 'Saving…', onClick: function (close) { return go(close); } }
+    ] });
+    f.addEventListener('submit', function (e) { e.preventDefault(); mm.el.querySelector('.modal-actions .btn-primary').click(); });
+  }
+  function bulkStock(list) {
+    var f = document.createElement('form'); f.className = 'cg-form'; f.noValidate = true;
+    f.innerHTML =
+      '<div class="field"><label for="pp-bs-v">Stock for ' + plural(list.length, 'product') + '</label>' +
+        '<input id="pp-bs-v" name="qty" class="input" inputmode="numeric" autocomplete="off" placeholder="e.g. 20">' +
+        '<span class="cg-err" data-err="qty" role="alert"></span></div>' +
+      '<label style="display:flex;gap:8px;align-items:center;font-weight:700"><input type="checkbox" name="none"> Not counted (no stock limit)</label>' +
+      '<span class="cg-help">The count goes down by itself when orders are paid. At 0 the app shows Sold out.</span>' +
+      '<button type="submit" hidden></button>';
+    f.elements.none.addEventListener('change', function () { f.elements.qty.disabled = this.checked; });
+    async function go(close) {
+      var none = f.elements.none.checked, raw = f.elements.qty.value.replace(/[,\s]/g, ''), q = Number(raw);
+      if (!none && (!raw || !isFinite(q) || q < 0 || Math.round(q) !== q)) { f.querySelector('[data-err="qty"]').textContent = 'Enter a whole number, 0 or more, or tick “Not counted”.'; f.elements.qty.focus(); return; }
+      var r = await bulkUpdate(list.map(function (p) { return p.id; }), { stock_qty: none ? null : q });
+      close();
+      finishBulk(r, none ? 'Stock no longer counted for ' + plural(r.done.length, 'product') : 'Stock set to ' + q + ' for ' + plural(r.done.length, 'product'), list.length);
+    }
+    var mm = A.modal({ title: 'Set stock', body: f, actions: [
+      { label: 'Cancel', variant: 'ghost', onClick: function (close) { close(); } },
+      { label: 'Save', variant: 'primary', loadingLabel: 'Saving…', onClick: function (close) { return go(close); } }
+    ] });
+    f.addEventListener('submit', function (e) { e.preventDefault(); mm.el.querySelector('.modal-actions .btn-primary').click(); });
+  }
+  async function bulkDelete(list) {
+    var names = list.slice(0, 8).map(function (p) { return '<li>' + esc(p.name) + '</li>'; }).join('') + (list.length > 8 ? '<li>…and ' + (list.length - 8) + ' more</li>' : '');
+    var ok = await A.confirm('<p>Delete <b>' + plural(list.length, 'product') + '</b>? They disappear from the app. Past orders keep their details. This can’t be undone.</p>' +
+      '<ul class="pp-del-list">' + names + '</ul><p class="cg-help">Tip: to hide them for a while, use “Mark sold out” instead.</p>',
+      { html: true, danger: true, confirmLabel: 'Delete ' + plural(list.length, 'product') });
+    if (!ok) return;
+    var ids = list.map(function (p) { return p.id; }), done = [], error = null;
+    for (var i = 0, parts = chunks(ids, 100); i < parts.length; i++) {
+      var res = await A.sb.from('menu').delete().in('id', parts[i]);
+      if (res.error) { error = res.error; break; }
+      done = done.concat(parts[i]);
+    }
+    var gone = {}; done.forEach(function (id) { gone[id] = true; ui.sel['delete'](id); });
+    S.products = S.products.filter(function (x) { return !gone[x.id]; });
+    S.links = S.links.filter(function (l) { return !gone[l.menu_id]; });
+    S.packs = S.packs.filter(function (k) { return !gone[k.menu_id]; });
+    S.extraCats = S.extraCats.filter(function (l) { return !gone[l.menu_id]; });
+    S.optGroups = S.optGroups.filter(function (g) { return !gone[g.menu_id]; });
+    if (error) A.toast((done.length ? 'Deleted ' + done.length + ' of ' + ids.length + '. ' : '') + 'Couldn’t delete the rest: ' + errMsg(error), 'error');
+    else { A.toast('Deleted ' + plural(done.length, 'product'), 'success'); ui.sel.clear(); }
+    renderAll();
+  }
+
+  /* ---------------- Duplicate ---------------- */
+
+  /** Copies a product with its options, add-ons and extra categories, then opens the copy. */
+  async function duplicateProduct(p, btn) {
+    if (btn) A.setLoading(btn, true, '…');
+    var problems = [];
+    try {
+      var row = {};
+      Object.keys(p).forEach(function (k) { if (k !== 'id' && k !== 'created_at') row[k] = p[k]; });
+      row.name = freeName(p.name + ' (copy)');
+      row.is_featured = false;
+      row.images = (p.images || []).slice();
+      row.badges = (p.badges || []).slice();
+      if (S.cols.indexOf('is_available') === -1) delete row.is_available;
+      fitPayload(row);
+      var ins = await A.sb.from('menu').insert(row).select(S.cols).single();
+      if (ins.error) { A.toast('Couldn’t duplicate: ' + errMsg(ins.error), 'error'); return; }
+      var copy = normProduct(ins.data);
+      S.products.push(copy);
+
+      // Customer options (option_groups + their option_values).
+      var src = await A.sb.from('option_groups').select('name,kind,required,max_length,placeholder,sort_order,max_select,min_days,option_values(name,price,hint,swatch,sort_order,max_qty)').eq('menu_id', p.id).order('sort_order');
+      if (src.error) { if (!/option_groups/.test(errMsg(src.error))) problems.push('options'); }
+      else {
+        for (var k = 0; k < src.data.length; k++) {
+          var sg = src.data[k];
+          var gi = await A.sb.from('option_groups').insert({ menu_id: copy.id, name: sg.name, kind: sg.kind, required: sg.required, max_length: sg.max_length, placeholder: sg.placeholder, sort_order: sg.sort_order, max_select: sg.max_select == null ? null : sg.max_select, min_days: sg.min_days == null ? null : sg.min_days }).select('id,menu_id,name,required').single();
+          if (gi.error) { problems.push('options'); break; }
+          S.optGroups.push(gi.data);
+          if ((sg.option_values || []).length) {
+            var vi = await A.sb.from('option_values').insert(sg.option_values.map(function (ov) { return { group_id: gi.data.id, name: ov.name, price: ov.price, hint: ov.hint, swatch: ov.swatch, sort_order: ov.sort_order, max_qty: ov.max_qty || 10 }; }));
+            if (vi.error) { problems.push('option choices'); break; }
+          }
+        }
+      }
+      // Add-ons.
+      var links = linksFor(p.id).map(function (cid) { return { menu_id: copy.id, customization_id: cid }; });
+      if (links.length) {
+        var li = await A.sb.from('menu_customizations').insert(links);
+        if (li.error) problems.push('add-ons'); else S.links = S.links.concat(links);
+      }
+      // "Also show in" (every menu_categories row of the original).
+      var cats = S.extraCats.filter(function (l) { return l.menu_id === p.id; }).map(function (l) { return { menu_id: copy.id, category_id: l.category_id }; });
+      if (cats.length) {
+        var ci = await A.sb.from('menu_categories').insert(cats);
+        if (ci.error) problems.push('“Also show in” categories'); else S.extraCats = S.extraCats.concat(cats);
+      }
+      if (problems.length) A.toast('Copied “' + p.name + '”, but its ' + problems.join(' and ') + ' couldn’t be copied. Add them in the editor.', 'error');
+      else A.toast('Made a copy: “' + copy.name + '”', 'success');
+      renderAll();
+      openProduct(copy);
+    } catch (e) {
+      A.toast('Couldn’t duplicate: ' + errMsg(e), 'error');
+    } finally {
+      if (btn && btn.isConnected) A.setLoading(btn, false);
+    }
   }
 
   /* ---------------- Product editor ---------------- */
@@ -391,18 +868,30 @@
       // "Also show in" (menu_categories) and bulk packs (bulk_packs); prices kept as typed text.
       extras: editing ? extraFor(p) : [],
       packs: editing ? packsFor(p.id).map(function (k) { return { id: k.id, name: k.name, price: String(Number(k.price)) }; }) : [],
+      // Product tools: sale (price kept as typed text, end as a Lagos calendar day), stock count, badges,
+      // Featured and the extra photos ({ url } saved, or { objUrl, upload } while a new one goes up).
+      sale: editing && p.sale_price != null ? String(Number(p.sale_price)) : '',
+      saleEnds: editing && p.sale_price != null && p.sale_ends_at ? A.lagosDateKey(p.sale_ends_at) : '',
+      stock: editing && p.stock_qty != null ? String(p.stock_qty) : '',
+      badges: editing ? (p.badges || []).slice(0, MAX_BADGES) : [],
+      featured: editing ? !!p.is_featured : false,
+      pics: editing ? (p.images || []).map(function (u) { return { url: u }; }) : [],
       file: null, objUrl: null, removed: false
     };
+    var startSaleEnds = draft.saleEnds;
     /** Everything the admin can change, to tell whether there are unsaved changes. */
     function snapshot() {
       return JSON.stringify([draft.name, draft.price, draft.main, draft.sub, draft.description, draft.on, draft.hidePrice, draft.giving,
         draft.fee, draft.when, draft.rate, draft.rating, draft.calories, draft.protein, draft.addons.slice().sort(),
-        draft.extras.slice().sort(), draft.packs.map(function (k) { return [k.id || '', k.name, k.price]; }), !!draft.file, draft.removed]);
+        draft.extras.slice().sort(), draft.packs.map(function (k) { return [k.id || '', k.name, k.price]; }), !!draft.file, draft.removed,
+        draft.sale, draft.saleEnds, draft.stock, draft.badges, draft.featured, draft.pics.map(function (x) { return x.url || x.objUrl || ''; })]);
     }
     var initialSnap = snapshot();
     function isDirty() { return snapshot() !== initialSnap; }
     var currentUrl = editing ? p.image_url : null;
     var uid = 'pp' + Math.random().toString(36).slice(2, 8);
+    // Sale, photos, stock, badges and Featured are for normal products, not Christmas pre-orders.
+    var hideN = draft.giving ? ' style="display:none"' : '';
     var form = document.createElement('form');
     form.className = 'cg-form';
     form.noValidate = true;
@@ -436,6 +925,11 @@
             '<input type="file" id="' + uid + '-file" class="cg-file" accept="image/jpeg,image/png,image/webp">' +
             '<span class="cg-help">If you skip this, the app shows the subcategory photo.</span>' +
             '<span class="cg-err" data-photo-err role="alert"></span></div></div></div>' +
+      '<div class="field" data-normal' + hideN + '><span class="cg-lbl" id="' + uid + '-gl">More photos <span class="cg-opt">(optional, up to ' + MAX_PHOTOS + ')</span></span>' +
+        '<div class="pp-gal" role="list" aria-labelledby="' + uid + '-gl" data-gal></div>' +
+        '<input type="file" id="' + uid + '-gfile" class="cg-file" accept="image/jpeg,image/png,image/webp" multiple data-gal-file>' +
+        '<span class="cg-help">Customers swipe through these after the main photo. Use ◀ ▶ to change their order.</span>' +
+        '<span class="cg-err" data-gal-err role="alert"></span></div>' +
       '<div class="field"><label for="' + uid + '-name">Name <span class="cg-req" aria-hidden="true">*</span></label>' +
         '<input id="' + uid + '-name" name="name" class="input" maxlength="120" autocomplete="off" autofocus placeholder="e.g. Chapman – 50cl Bottle" value="' + esc(draft.name) + '">' +
         '<span class="cg-err" data-err="name" role="alert"></span></div>' +
@@ -446,6 +940,18 @@
       '<div class="pp-avail"><div><b>Price on request</b>' +
         '<small>Hide the price everywhere in the app. Customers can’t pay online; they send an enquiry (cakes) or ask on WhatsApp, and you agree the price with them. Works without a new app build.</small></div>' +
         '<button type="button" class="pp-switch" role="switch" aria-checked="' + draft.hidePrice + '" data-hide-price aria-label="Price on request"><i></i></button></div>' +
+      '<fieldset class="pp-dlv" data-normal' + hideN + '><legend>Sale</legend>' +
+        '<div class="pp-two">' +
+          '<div class="field"><label for="' + uid + '-sale">Sale price <span class="cg-opt">(optional)</span></label>' +
+            '<div class="pp-money"><span aria-hidden="true">₦</span><input id="' + uid + '-sale" name="sale" class="input" inputmode="decimal" autocomplete="off" placeholder="No sale" value="' + esc(draft.sale) + '" aria-describedby="' + uid + '-salenote"></div>' +
+            '<span class="cg-err" data-err="sale" role="alert"></span></div>' +
+          '<div class="field"><label for="' + uid + '-ends">Sale ends <span class="cg-opt">(optional)</span></label>' +
+            '<input id="' + uid + '-ends" name="saleEnds" type="date" class="input" value="' + esc(draft.saleEnds) + '" aria-describedby="' + uid + '-salenote">' +
+            '<span class="cg-err" data-err="saleEnds" role="alert"></span></div>' +
+        '</div>' +
+        '<div class="pp-sale-note"><span class="cg-help" id="' + uid + '-salenote" data-sale-note aria-live="polite"></span>' +
+          '<button type="button" class="btn btn-ghost btn-sm" data-sale-clear>Remove sale</button></div>' +
+      '</fieldset>' +
       // Delivery and affiliate commission for this product (hidden for Christmas pre-orders: no delivery, no commission).
       '<fieldset class="pp-dlv" data-dlv' + (draft.giving ? ' style="display:none"' : '') + '><legend>Delivery &amp; affiliate</legend>' +
         '<div class="pp-three">' +
@@ -483,6 +989,17 @@
         '<textarea id="' + uid + '-desc" name="description" class="textarea" rows="3" maxlength="1000" placeholder="What it is, size, what makes it special">' + esc(draft.description) + '</textarea></div>' +
       '<div class="pp-avail"><div><b>In stock</b><small>Turn off to show “Sold out” in the app without deleting the product.</small></div>' +
         '<button type="button" class="pp-switch" role="switch" aria-checked="' + draft.on + '" data-on aria-label="In stock"><i></i></button></div>' +
+      '<div class="field" data-normal' + hideN + '><label for="' + uid + '-stock">Stock quantity <span class="cg-opt">(optional)</span></label>' +
+        '<input id="' + uid + '-stock" name="stock" class="input pp-stock-in" inputmode="numeric" autocomplete="off" placeholder="Not counted" value="' + esc(draft.stock) + '" aria-describedby="' + uid + '-stockhelp">' +
+        '<span class="cg-help" id="' + uid + '-stockhelp">Leave empty if you don’t count this product. With a number, it goes down by itself when orders are paid (and back up if an order is cancelled or refunded). At 0 the app shows “Sold out”.</span>' +
+        '<span class="cg-err" data-err="stock" role="alert"></span></div>' +
+      '<div class="field" data-normal' + hideN + '><span class="cg-lbl" id="' + uid + '-bl">Badges <span class="cg-opt">(optional, up to ' + MAX_BADGES + ')</span></span>' +
+        '<div class="pp-addons" role="group" aria-labelledby="' + uid + '-bl" data-badges></div>' +
+        '<div class="pp-badge-add"><input class="input" data-badge-input maxlength="' + BADGE_LEN + '" autocomplete="off" placeholder="Add your own, e.g. Halal" aria-label="Your own badge (up to ' + BADGE_LEN + ' characters)">' +
+          '<button type="button" class="btn btn-ghost btn-sm" data-badge-add>' + I.plus + 'Add</button></div>' +
+        '<span class="cg-err" data-badge-err role="alert"></span></div>' +
+      '<div class="pp-avail" data-normal' + hideN + '><div><b>Featured</b><small>Show in Featured on the app’s Home.</small></div>' +
+        '<button type="button" class="pp-switch" role="switch" aria-checked="' + draft.featured + '" data-featured aria-label="Show in Featured on the app’s Home"><i></i></button></div>' +
       '<div class="field"><span class="cg-lbl">Add-ons customers can pick <span class="cg-opt">(optional)</span></span>' +
         '<div class="pp-addons" data-group="topping"><span class="pp-addons-h">Add-ons</span>' + addonChips('topping') + '</div>' +
         '<div class="pp-addons" data-group="side"><span class="pp-addons-h">Extras</span>' + addonChips('side') + '</div>' +
@@ -518,13 +1035,38 @@
       $('[data-remove]').hidden = !own;
       paintPreview();
     }
+    function numOf(v) { var s = String(v == null ? '' : v).replace(/[,\s₦]/g, ''); return s && isFinite(Number(s)) ? Number(s) : null; }
+    /** The sale as it would be saved: { sale, pct } when a valid sale price is entered, else null. */
+    function draftSale() {
+      if (draft.giving || draft.hidePrice) return null;
+      var pr = numOf(draft.price), sv = numOf(draft.sale);
+      if (pr == null || sv == null || sv < 0 || !(sv < pr)) return null;
+      if (draft.saleEnds && draft.saleEnds < A.lagosDateKey()) return null;
+      return { sale: sv, pct: salePct(pr, sv) };
+    }
+    function paintSale() {
+      var note = $('[data-sale-note]'), pr = numOf(draft.price), sv = numOf(draft.sale), ds = draftSale();
+      var t;
+      if (!String(draft.sale).trim()) t = 'No sale. Enter a lower price to put it on sale; clear it to end the sale.';
+      else if (draft.hidePrice) t = 'Turn off “Price on request” to use a sale price.';
+      else if (sv == null || sv < 0) t = 'Enter the sale price as a number, e.g. 3000.';
+      else if (pr != null && !(sv < pr)) t = 'The sale price must be lower than the price (' + naira(pr) + ').';
+      else if (draft.saleEnds && draft.saleEnds < A.lagosDateKey()) t = 'This sale ended on ' + A.formatDate(draft.saleEnds) + '. Pick a new end date or clear the sale price.';
+      else if (ds) t = '−' + ds.pct + '% · customers pay ' + naira(ds.sale) + ' instead of ' + naira(pr) + (draft.saleEnds ? ', until the end of ' + A.formatDate(draft.saleEnds) + ' (Lagos time).' : ', until you remove the sale.');
+      else t = '';
+      note.textContent = t;
+      note.classList.toggle('pp-sale-on', !!ds);
+      $('[data-sale-clear]').hidden = !String(draft.sale).trim() && !draft.saleEnds;
+    }
     function paintPreview() {
       var src = previewSrc(), price = Number(String(draft.price).replace(/[^\d.]/g, '')) || 0, s = chosenSub(), m = S.catById[draft.main];
+      var on = draft.on && !(!draft.giving && String(draft.stock).trim() === '0'), ds = draftSale();
       $('[data-preview]').innerHTML =
-        '<div class="pp-app' + (draft.on ? '' : ' sold') + '"><div class="pp-app-img" style="background:' + color() + '1a">' + (src ? '<img src="' + esc(src) + '" alt="">' : '') +
-          (draft.rating ? '<span class="pp-app-r">★ ' + esc(Number(draft.rating).toFixed(1)) + '</span>' : '') + (draft.on ? '' : '<span class="pp-app-sold">Sold out</span>') + '</div>' +
-          '<b>' + esc(draft.name.trim() || 'Product name') + '</b><div class="pp-app-f"><span>' + esc(draft.hidePrice ? 'Price on request' : naira(price)) + '</span>' + (draft.on ? '<i>+</i>' : '') + '</div></div>' +
-        '<p>' + (draft.on
+        '<div class="pp-app' + (on ? '' : ' sold') + '"><div class="pp-app-img" style="background:' + color() + '1a">' + (src ? '<img src="' + esc(src) + '" alt="">' : '') +
+          (draft.rating ? '<span class="pp-app-r">★ ' + esc(Number(draft.rating).toFixed(1)) + '</span>' : '') + (on ? '' : '<span class="pp-app-sold">Sold out</span>') + '</div>' +
+          '<b>' + esc(draft.name.trim() || 'Product name') + '</b><div class="pp-app-f"><span>' + (draft.hidePrice ? 'Price on request'
+            : ds ? esc(naira(ds.sale)) + ' <s>' + esc(naira(price)) + '</s>' : esc(naira(price))) + '</span>' + (on ? '<i>+</i>' : '') + '</div></div>' +
+        '<p>' + (on
           ? (draft.giving ? 'Appears on the app’s Christmas pre-order page (not in the normal menu).'
             : m ? 'Appears in the ' + esc(m.name) + ' row on Home' + (s ? ' and on the ' + esc(s.name) + ' page' : '') + '.' : 'Choose a category to see where it appears.')
           : 'Customers can still see it but can’t add it to their cart.') + '</p>';
@@ -553,9 +1095,83 @@
       $('[data-price-req]').hidden = v;
       $('[data-price-help]').hidden = !v;
       if (v) fieldError('price', '');
+      fieldError('sale', '');
+      paintSale();
       paintPreview();
     }
-    function dispose() { if (draft.objUrl) URL.revokeObjectURL(draft.objUrl); }
+    function dispose() {
+      if (draft.objUrl) URL.revokeObjectURL(draft.objUrl);
+      draft.pics.forEach(function (x) { if (x.objUrl) URL.revokeObjectURL(x.objUrl); });
+    }
+
+    // ---- More photos (menu.images) ----
+    function paintGal() {
+      var n = draft.pics.length;
+      $('[data-gal]').innerHTML = draft.pics.map(function (x, i) {
+        var label = 'photo ' + (i + 2);
+        return '<div class="pp-gal-item" role="listitem"><img src="' + esc(x.objUrl || x.url) + '" alt="More photo ' + (i + 1) + '">' +
+          (x.url ? '' : '<span class="pp-gal-up">Uploading…</span>') +
+          '<div class="pp-gal-btns">' +
+            '<button type="button" data-gal-move="' + i + '" data-dir="-1" aria-label="Move ' + label + ' left"' + (i === 0 ? ' disabled' : '') + '>◀</button>' +
+            '<button type="button" data-gal-move="' + i + '" data-dir="1" aria-label="Move ' + label + ' right"' + (i === n - 1 ? ' disabled' : '') + '>▶</button>' +
+            '<button type="button" data-gal-del="' + i + '" aria-label="Remove ' + label + '">×</button></div></div>';
+      }).join('') +
+        (n < MAX_PHOTOS ? '<label class="pp-gal-add" for="' + uid + '-gfile" tabindex="0" role="button" data-gal-addbtn><span aria-hidden="true">+</span>Add photos<small>' + (MAX_PHOTOS - n) + ' left</small></label>' : '');
+    }
+    function addPics(files) {
+      var errEl2 = $('[data-gal-err]'), msgs = [];
+      errEl2.textContent = '';
+      Array.prototype.forEach.call(files || [], function (file) {
+        if (draft.pics.length >= MAX_PHOTOS) { msgs.push('Up to ' + MAX_PHOTOS + ' more photos.'); return; }
+        if (IMG_TYPES.indexOf(file.type) === -1) { msgs.push(file.name + ': please choose a JPEG, PNG or WebP image.'); return; }
+        if (file.size > MAX_BYTES) { msgs.push(file.name + ' is larger than 15 MB.'); return; }
+        var item = { url: null, objUrl: URL.createObjectURL(file) };
+        // Same uploader as the main photo; starts now so Save is quick.
+        item.upload = A.uploadImage(file, 'products').then(function (url) {
+          item.url = url;
+          if (form.isConnected) paintGal();
+          return url;
+        }, function (e) {
+          var k = draft.pics.indexOf(item);
+          if (k !== -1) draft.pics.splice(k, 1);
+          URL.revokeObjectURL(item.objUrl);
+          if (form.isConnected) { paintGal(); $('[data-gal-err]').textContent = 'A photo couldn’t upload and was removed: ' + errMsg(e); }
+          throw e;
+        });
+        item.upload.catch(function () {});
+        draft.pics.push(item);
+      });
+      errEl2.textContent = msgs.filter(function (m, i, a) { return a.indexOf(m) === i; }).join(' ');
+      paintGal();
+    }
+
+    // ---- Badges ----
+    function paintBadges() {
+      var full = draft.badges.length >= MAX_BADGES;
+      var has = function (b) { return draft.badges.some(function (x) { return norm(x) === norm(b); }); };
+      var custom = draft.badges.filter(function (b) { return !BADGE_PRESETS.some(function (pb) { return norm(pb) === norm(b); }); });
+      $('[data-badges]').innerHTML = BADGE_PRESETS.map(function (b) {
+        var on = has(b);
+        return '<button type="button" class="pp-addon" aria-pressed="' + on + '" data-badge="' + esc(b) + '"' + (!on && full ? ' disabled title="Up to ' + MAX_BADGES + ' badges"' : '') + '>' + esc(b) + '</button>';
+      }).join('') + custom.map(function (b) {
+        return '<span class="pp-addon" aria-pressed="true">' + esc(b) +
+          ' <button type="button" class="pp-x" data-badge-del="' + esc(b) + '" aria-label="Remove badge ' + esc(b) + '">×</button></span>';
+      }).join('');
+      var inp = $('[data-badge-input]'), addB = $('[data-badge-add]');
+      inp.disabled = full; addB.disabled = full;
+      inp.placeholder = full ? 'Up to ' + MAX_BADGES + ' badges: remove one to add another' : 'Add your own, e.g. Halal';
+    }
+    function addBadge(text) {
+      var errB = $('[data-badge-err]'), b = String(text || '').trim().replace(/\s+/g, ' ');
+      errB.textContent = '';
+      if (!b) return false;
+      if (b.length > BADGE_LEN) { errB.textContent = 'Keep badges to ' + BADGE_LEN + ' characters.'; return false; }
+      if (draft.badges.some(function (x) { return norm(x) === norm(b); })) { errB.textContent = '“' + b + '” is already on.'; return false; }
+      if (draft.badges.length >= MAX_BADGES) { errB.textContent = 'Up to ' + MAX_BADGES + ' badges.'; return false; }
+      draft.badges.push(b);
+      paintBadges();
+      return true;
+    }
 
     // ---- "Also show in" ----
     function paintExtras() {
@@ -626,6 +1242,16 @@
       $('[data-extra-add]').focus();
     });
 
+    paintGal(); paintBadges(); paintSale();
+    var galInput = $('[data-gal-file]');
+    galInput.addEventListener('change', function () { addPics(galInput.files); galInput.value = ''; });
+    form.addEventListener('keydown', function (e) {
+      if (e.target.hasAttribute('data-gal-addbtn') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); galInput.click(); }
+      if (e.target.hasAttribute('data-badge-input') && e.key === 'Enter') {
+        e.preventDefault();   // don't submit the form
+        if (addBadge(e.target.value)) { e.target.value = ''; var bi = $('[data-badge-input]'); if (!bi.disabled) bi.focus(); }
+      }
+    });
     input.addEventListener('change', function () { take(input.files && input.files[0]); input.value = ''; });
     form.querySelector('label[for="' + uid + '-file"]').addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } });
     $('[data-remove]').addEventListener('click', function () { if (draft.objUrl) URL.revokeObjectURL(draft.objUrl); draft.file = null; draft.upload = null; draft.objUrl = null; draft.removed = true; paintPhoto(); });
@@ -649,7 +1275,8 @@
       if (n && draft.hasOwnProperty(n) && n !== 'main' && n !== 'sub') { draft[n] = e.target.value; fieldError(n, ''); }
       // New wedding cakes start as "Price on request" (until the admin flips the switch themselves).
       if (n === 'name' && !draft.hideTouched) setHidePrice(/wedding/i.test(draft.name));
-      if (n === 'name' || n === 'price' || n === 'rating') paintPreview();
+      if (n === 'price' || n === 'sale' || n === 'saleEnds') { fieldError('sale', ''); fieldError('saleEnds', ''); paintSale(); }
+      if (n === 'name' || n === 'price' || n === 'rating' || n === 'sale' || n === 'saleEnds' || n === 'stock') paintPreview();
       if (n === 'name' && !previewSrc()) paintPhoto();
     });
     $('[name="main"]').addEventListener('change', function () {
@@ -672,6 +1299,59 @@
     $('[name="main"]').addEventListener('change', paintFeeHint);
     $('[name="when"]').addEventListener('change', function () { draft.when = this.value; });
     form.addEventListener('click', function (e) {
+      var gm = e.target.closest('[data-gal-move]');
+      if (gm) {
+        var gf = Number(gm.getAttribute('data-gal-move')), gt = gf + Number(gm.getAttribute('data-dir'));
+        if (gt < 0 || gt >= draft.pics.length) return;
+        draft.pics.splice(gt, 0, draft.pics.splice(gf, 1)[0]);
+        paintGal();
+        var gAgain = form.querySelector('[data-gal-move="' + gt + '"][data-dir="' + gm.getAttribute('data-dir') + '"]');
+        if (!gAgain || gAgain.disabled) gAgain = form.querySelector('[data-gal-move="' + gt + '"]:not([disabled])');
+        if (gAgain) gAgain.focus();
+        return;
+      }
+      var gd = e.target.closest('[data-gal-del]');
+      if (gd) {
+        var gone = draft.pics.splice(Number(gd.getAttribute('data-gal-del')), 1)[0];
+        if (gone && gone.objUrl) URL.revokeObjectURL(gone.objUrl);
+        $('[data-gal-err]').textContent = '';
+        paintGal();
+        var nextG = form.querySelector('[data-gal-del]') || form.querySelector('[data-gal-addbtn]'); if (nextG) nextG.focus();
+        return;
+      }
+      var bt = e.target.closest('[data-badge]');
+      if (bt) {
+        var bn = bt.getAttribute('data-badge'), bk = draft.badges.findIndex(function (x) { return norm(x) === norm(bn); });
+        $('[data-badge-err]').textContent = '';
+        if (bk !== -1) draft.badges.splice(bk, 1);
+        else if (draft.badges.length < MAX_BADGES) draft.badges.push(bn);
+        paintBadges();
+        var bAgain = form.querySelector('[data-badge="' + bn + '"]'); if (bAgain) bAgain.focus();
+        return;
+      }
+      var bdel = e.target.closest('[data-badge-del]');
+      if (bdel) {
+        var bdn = bdel.getAttribute('data-badge-del');
+        draft.badges = draft.badges.filter(function (x) { return x !== bdn; });
+        paintBadges();
+        $('[data-badge-input]').focus();
+        return;
+      }
+      if (e.target.closest('[data-badge-add]')) {
+        var bin = $('[data-badge-input]');
+        if (addBadge(bin.value)) bin.value = '';
+        if (!bin.disabled) bin.focus();
+        return;
+      }
+      if (e.target.closest('[data-featured]')) { draft.featured = !draft.featured; $('[data-featured]').setAttribute('aria-checked', String(draft.featured)); return; }
+      if (e.target.closest('[data-sale-clear]')) {
+        draft.sale = ''; draft.saleEnds = '';
+        $('[name="sale"]').value = ''; $('[name="saleEnds"]').value = '';
+        fieldError('sale', ''); fieldError('saleEnds', '');
+        paintSale(); paintPreview();
+        $('[name="sale"]').focus();
+        return;
+      }
       var xb = e.target.closest('[data-extra-del]');
       if (xb) {
         var xid = xb.getAttribute('data-extra-del');
@@ -722,7 +1402,9 @@
         $('[data-cats]').style.display = draft.giving ? 'none' : '';
         $('[data-dlv]').style.display = draft.giving ? 'none' : '';
         $('[data-extra-wrap]').style.display = draft.giving ? 'none' : '';
+        form.querySelectorAll('[data-normal]').forEach(function (el) { el.style.display = draft.giving ? 'none' : ''; });
         fieldError('main', ''); fieldError('sub', '');
+        paintSale(); paintPreview();
         return;
       }
       if (e.target.closest('[data-add-addon]')) {
@@ -737,7 +1419,7 @@
     var busy = false, m;
     async function save() {
       if (busy) return;
-      ['name', 'price', 'main', 'sub', 'rating', 'calories', 'protein', 'fee', 'rate'].forEach(function (n) { fieldError(n, ''); });
+      ['name', 'price', 'main', 'sub', 'rating', 'calories', 'protein', 'fee', 'rate', 'sale', 'saleEnds', 'stock'].forEach(function (n) { fieldError(n, ''); });
       var name = draft.name.trim().replace(/\s+/g, ' ');
       var price = Number(String(draft.price).replace(/[,\s₦]/g, ''));
       var bad = [];
@@ -764,6 +1446,29 @@
       draft.fee = feeRaw;
       var fee = giving ? 0 : num('fee', 'Enter an amount in naira, e.g. 3000, or leave empty.', 0, null, false);
       var ratePct = giving ? null : num('rate', 'Use a percentage from 0 to 50, e.g. 7.5, or leave empty.', 0, 50, false);
+      // Sale: empty = no sale (the end date goes with it). The end is stored as the end of that day in Lagos.
+      var saleVal = null, saleEndsIso = null, stockVal = null;
+      if (!giving) {
+        var saleRaw = String(draft.sale).replace(/[,\s₦]/g, '');
+        if (saleRaw) {
+          var sv = Number(saleRaw);
+          if (!isFinite(sv) || sv < 0) bad.push(['sale', 'Enter the sale price, e.g. 3000, or leave empty for no sale.']);
+          else if (draft.hidePrice) bad.push(['sale', 'Turn off “Price on request” to use a sale price, or clear it.']);
+          else if (isFinite(price) && !(sv < price)) bad.push(['sale', 'The sale price must be lower than the price (' + naira(price) + ').']);
+          else saleVal = Math.round(sv * 100) / 100;
+          if (draft.saleEnds) {
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.saleEnds)) bad.push(['saleEnds', 'Pick a date.']);
+            else if (draft.saleEnds < A.lagosDateKey() && draft.saleEnds !== startSaleEnds) bad.push(['saleEnds', 'That date has passed. Pick today or later, or clear the sale.']);
+            else saleEndsIso = editing && draft.saleEnds === startSaleEnds && p.sale_ends_at ? p.sale_ends_at : endOfLagosDay(draft.saleEnds);
+          }
+        }
+        var stockRaw = String(draft.stock).replace(/[,\s]/g, '');
+        if (stockRaw) {
+          var sq = Number(stockRaw);
+          if (!isFinite(sq) || sq < 0 || Math.round(sq) !== sq) bad.push(['stock', 'Enter a whole number, 0 or more, or leave empty if you don’t count it.']);
+          else stockVal = sq;
+        }
+      }
       // Bulk packs are retired (Export category instead): no longer edited here, existing rows are left alone.
       var packCheck = null;
       if (packCheck && packCheck.bad && !bad.length) { packCheck.bad.focus(); return; }
@@ -791,13 +1496,37 @@
           delivery_note: giving ? null : (draft.when || null),
           affiliate_rate: giving ? null : (ratePct == null ? null : Math.round(ratePct * 100) / 10000)
         };
+        if (giving) {
+          // Pre-orders never go on sale or into Featured.
+          payload.sale_price = null; payload.sale_ends_at = null; payload.is_featured = false;
+        } else {
+          var picUrls;
+          try { picUrls = await Promise.all(draft.pics.map(function (x) { return x.url || x.upload; })); }
+          catch (e) { A.toast('A photo couldn’t upload and was removed. Check the photos, then save again.', 'error'); return; }
+          payload.sale_price = saleVal;
+          payload.sale_ends_at = saleVal == null ? null : saleEndsIso;
+          payload.images = picUrls.filter(Boolean).slice(0, MAX_PHOTOS);
+          payload.stock_qty = stockVal;
+          payload.badges = draft.badges.slice(0, MAX_BADGES);
+          payload.is_featured = !!draft.featured;
+          if (!editing) {
+            // New products go to the end of a category that has been put in order.
+            var maxOrder = S.products.reduce(function (mx, x) { return x.category_id === draft.sub ? Math.max(mx, Number(x.sort_order) || 0) : mx; }, 0);
+            payload.sort_order = maxOrder > 0 ? maxOrder + 10 : 0;
+          }
+        }
+        if (S.noTools) {
+          var usedTools = !giving && (saleVal != null || stockVal != null || draft.badges.length || draft.featured || draft.pics.length);
+          fitPayload(payload);
+          if (usedTools) toolsWarning();
+        }
         var res = editing
-          ? await A.sb.from('menu').update(payload).eq('id', p.id).select(MENU_COLS).single()
-          : await A.sb.from('menu').insert(payload).select(MENU_COLS).single();
+          ? await A.sb.from('menu').update(payload).eq('id', p.id).select(S.cols).single()
+          : await A.sb.from('menu').insert(payload).select(S.cols).single();
         if (res.error && missingColumn(res.error)) {
           // Database not updated yet: save without the stock switch.
           delete payload.is_available;
-          var cols = MENU_COLS.replace(',is_available', '');
+          var cols = S.cols.replace(',is_available', '');
           res = editing
             ? await A.sb.from('menu').update(payload).eq('id', p.id).select(cols).single()
             : await A.sb.from('menu').insert(payload).select(cols).single();
@@ -808,7 +1537,7 @@
           else A.toast('Couldn’t save the product: ' + errMsg(res.error), 'error');
           return;
         }
-        var saved = res.data;
+        var saved = normProduct(res.data);
         if (editing) { var i = S.products.findIndex(function (x) { return x.id === p.id; }); S.products[i] = saved; }
         else S.products.push(saved);
 
@@ -892,6 +1621,11 @@
     function onClosed() { dispose(); if (A.leaveGuard === guard) A.leaveGuard = prevGuard; }
     var actions = [];
     if (editing) actions.push({ label: 'Delete', variant: 'danger', onClick: function (close) { deleteProduct(p, close); } });
+    if (editing && !p.is_campaign) actions.push({ label: 'Duplicate', variant: 'ghost', onClick: function (close) {
+      if (isDirty()) { A.toast('Save or discard your changes first, then duplicate.', 'error'); return; }
+      close();
+      duplicateProduct(S.products.find(function (x) { return x.id === p.id; }) || p);
+    } });
     actions.push({ label: 'Cancel', variant: 'ghost', onClick: function (close) {
       if (!isDirty()) { close(); return; }
       A.confirm('Discard your changes to this product?', { confirmLabel: 'Discard changes', cancelLabel: 'Keep editing' }).then(function (ok) { if (ok) close(); });
@@ -911,6 +1645,7 @@
     // Packs and extra categories go with it (ON DELETE CASCADE).
     S.packs = S.packs.filter(function (k) { return k.menu_id !== p.id; });
     S.extraCats = S.extraCats.filter(function (l) { return l.menu_id !== p.id; });
+    ui.sel['delete'](p.id);
     if (closeEditor) closeEditor();
     A.toast('Deleted “' + p.name + '”', 'success');
     renderAll();
@@ -1461,6 +2196,283 @@
     renderAll();
   }
 
+  /* ---------------- Excel / CSV ---------------- */
+
+  var CSV_COLS = ['id', 'name', 'price', 'sale_price', 'sale_ends', 'stock_qty', 'in_stock', 'featured', 'badges', 'category', 'description', 'image_url'];
+  function csvCell(v) {
+    var s = v == null ? '' : String(v);
+    return /[",;\r\n]|^\s|\s$/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+  /** Every normal product as a UTF-8 CSV (with BOM so Excel reads ₦ and accents correctly). */
+  function exportCsv() {
+    var list = shopProducts().slice().sort(function (a, b) {
+      return catPath(subOf(a)).localeCompare(catPath(subOf(b))) || byShopOrder(a, b);
+    });
+    var lines = [CSV_COLS.join(',')].concat(list.map(function (p) {
+      return [p.id, p.name, Number(p.price) || 0, p.sale_price == null ? '' : Number(p.sale_price),
+        p.sale_price != null && p.sale_ends_at ? A.lagosDateKey(p.sale_ends_at) : '',
+        p.stock_qty == null ? '' : p.stock_qty, p.is_available === false ? 'no' : 'yes', p.is_featured ? 'yes' : 'no',
+        (p.badges || []).join('|'), catPath(subOf(p)), p.description || '', p.image_url || ''].map(csvCell).join(',');
+    }));
+    var blob = new Blob(['﻿' + lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'u-angel-products-' + A.lagosDateKey() + '.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+    A.toast('Exported ' + plural(list.length, 'product') + '. Edit it in Excel, save as CSV, then use Import.', 'success');
+  }
+
+  /** CSV text → [{ cells, n }] (n = spreadsheet row number). Handles quotes, "" escapes, commas and
+   *  line breaks inside quotes, a BOM, Windows line endings, and Excel's ";" files. Blank rows dropped. */
+  function parseCsv(text) {
+    if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+    var nl = text.search(/\r|\n/), firstLine = nl === -1 ? text : text.slice(0, nl);
+    var sep = firstLine.indexOf(',') === -1 && firstLine.indexOf(';') !== -1 ? ';' : ',';
+    var rows = [], row = [], f = '', q = false, i, ch;
+    for (i = 0; i < text.length; i++) {
+      ch = text.charAt(i);
+      if (q) {
+        if (ch === '"') { if (text.charAt(i + 1) === '"') { f += '"'; i++; } else q = false; }
+        else f += ch;
+      } else if (ch === '"' && f === '') q = true;
+      else if (ch === sep) { row.push(f); f = ''; }
+      else if (ch === '\r' || ch === '\n') {
+        if (ch === '\r' && text.charAt(i + 1) === '\n') i++;
+        row.push(f); rows.push(row); row = []; f = '';
+      } else f += ch;
+    }
+    if (f !== '' || row.length) { row.push(f); rows.push(row); }
+    return rows.map(function (cells, k) { return { cells: cells, n: k + 1 }; })
+      .filter(function (r) { return r.cells.some(function (c) { return String(c).trim() !== ''; }); });
+  }
+  function yesNo(s) {
+    s = norm(s);
+    if (/^(yes|y|true|1|on)$/.test(s)) return true;
+    if (/^(no|n|false|0|off)$/.test(s)) return false;
+    return null;
+  }
+  function moneyIn(s) {
+    var raw = String(s == null ? '' : s).replace(/[,\s₦]/g, '').replace(/^NGN/i, '');
+    if (!raw) return null;
+    var v = Number(raw);
+    return isFinite(v) && v >= 0 ? Math.round(v * 100) / 100 : null;
+  }
+  /** "2026-12-24", or what Excel turns it into ("24/12/2026", day first) → "YYYY-MM-DD", else null. */
+  function dateKeyIn(s) {
+    var m;
+    if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T].*)?$/.exec(s))) return mk(m[1], m[2], m[3]);
+    if ((m = /^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/.exec(s))) return Number(m[2]) > 12 ? mk(m[3], m[1], m[2]) : mk(m[3], m[2], m[1]);
+    return null;
+    function mk(y, mo, d) {
+      y = Number(y); mo = Number(mo); d = Number(d);
+      var dt = new Date(Date.UTC(y, mo - 1, d));
+      if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;
+      return y + '-' + (mo < 10 ? '0' : '') + mo + '-' + (d < 10 ? '0' : '') + d;
+    }
+  }
+  function pathKey(s) { return String(s || '').split(/>|›/).map(function (x) { return norm(x).replace(/\s+/g, ' '); }).filter(Boolean).join('>'); }
+
+  function pickImport() {
+    var inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = '.csv,text/csv';
+    inp.addEventListener('change', function () { var f = inp.files && inp.files[0]; if (f) readImport(f); });
+    inp.click();
+  }
+  async function readImport(file) {
+    if (file.size > 10 * 1024 * 1024) { A.toast('That file is larger than 10 MB.', 'error'); return; }
+    var text;
+    try { text = await file.text(); } catch (e) { A.toast('Couldn’t read the file: ' + errMsg(e), 'error'); return; }
+    var rows = parseCsv(text);
+    if (rows.length < 2) { A.toast('The file has no product rows.', 'error'); return; }
+    var head = rows[0].cells.map(function (h) { return norm(h).replace(/[\s-]+/g, '_'); });
+    if (head.indexOf('name') === -1) { A.toast('Couldn’t find a “name” column. Use a file made with Export as the starting point.', 'error'); return; }
+    showImportPreview(planImport(head, rows.slice(1)), file.name);
+  }
+
+  /** Checks every row. Returns { updates: [{ p, patch }], inserts: [row], errors: [{ n, name, msg }], same }. */
+  function planImport(head, rows) {
+    var col = {};
+    head.forEach(function (h, i) { if (col[h] == null) col[h] = i; });
+    var byId = {}, nameOwner = {}, catByPath = {};
+    S.products.forEach(function (p) { byId[p.id] = p; nameOwner[norm(p.name)] = p.id; });
+    allShopCats().forEach(function (c) { var k = pathKey(catPath(c)); if (!catByPath[k]) catByPath[k] = c; });
+    var seenNames = {}, seenIds = {}, out = { updates: [], inserts: [], errors: [], same: 0 };
+
+    rows.forEach(function (r) {
+      var get = function (k) {
+        if (col[k] == null) return undefined;
+        var v = r.cells[col[k]];
+        return String(v == null ? '' : v).replace(/\r\n?/g, '\n').trim();
+      };
+      var errs = [], row = {};
+      var id = get('id') || '', cur = null;
+      if (id) {
+        cur = byId[id];
+        if (!cur) errs.push('unknown id (not one of your products; clear the id to add it as new)');
+        else if (cur.is_campaign) errs.push('this id is a Christmas pre-order package');
+        else if (seenIds[id]) errs.push('this product is in the file twice');
+        seenIds[id] = true;
+      }
+      var name = (get('name') || '').replace(/\s+/g, ' ');
+      if (!name) errs.push('name is empty');
+      else if (name.length > 120) errs.push('name is longer than 120 characters');
+      else if (nameOwner[norm(name)] && nameOwner[norm(name)] !== id) errs.push('another product is already called “' + name + '”');
+      else if (seenNames[norm(name)]) errs.push('the name “' + name + '” is in the file twice');
+      else row.name = name;
+      if (name) seenNames[norm(name)] = true;
+
+      var priceS = get('price');
+      if (priceS !== undefined || !cur) {
+        var pr = moneyIn(priceS);
+        if (pr == null) errs.push(priceS ? 'price “' + priceS + '” isn’t a number' : 'price is empty');
+        else row.price = pr;
+      }
+      var basePrice = row.price != null ? row.price : cur ? Number(cur.price) : null;
+      var saleS = get('sale_price');
+      if (saleS !== undefined) {
+        if (!saleS) { row.sale_price = null; row.sale_ends_at = null; }
+        else {
+          var sp = moneyIn(saleS);
+          if (sp == null) errs.push('sale price “' + saleS + '” isn’t a number');
+          else if (basePrice != null && !(sp < basePrice)) errs.push('sale price must be lower than the price');
+          else row.sale_price = sp;
+        }
+      } else if (cur && row.price != null && cur.sale_price != null && Number(cur.sale_price) >= row.price) {
+        row.sale_price = null; row.sale_ends_at = null;   // the new price makes the old sale meaningless
+      }
+      var endS = get('sale_ends');
+      if (endS !== undefined && row.sale_price != null) {
+        if (!endS) row.sale_ends_at = null;
+        else {
+          var key = dateKeyIn(endS);
+          if (!key) errs.push('sale end “' + endS + '” isn’t a date (use YYYY-MM-DD)');
+          else row.sale_ends_at = cur && cur.sale_ends_at && A.lagosDateKey(cur.sale_ends_at) === key ? cur.sale_ends_at : endOfLagosDay(key);
+        }
+      }
+      var stockS = get('stock_qty');
+      if (stockS !== undefined) {
+        var sq = Number(stockS.replace(/[,\s]/g, ''));
+        if (!stockS) row.stock_qty = null;
+        else if (!isFinite(sq) || sq < 0 || Math.round(sq) !== sq) errs.push('stock “' + stockS + '” isn’t a whole number');
+        else row.stock_qty = sq;
+      }
+      [['in_stock', 'is_available', 'in stock'], ['featured', 'is_featured', 'featured']].forEach(function (x) {
+        var s = get(x[0]);
+        if (s === undefined || s === '') return;
+        var yn = yesNo(s);
+        if (yn == null) errs.push(x[2] + ' should be yes or no');
+        else row[x[1]] = yn;
+      });
+      var badgeS = get('badges');
+      if (badgeS !== undefined) {
+        var bs = badgeS.split('|').map(function (b) { return b.trim().replace(/\s+/g, ' '); }).filter(Boolean)
+          .filter(function (b, i, a) { return a.findIndex(function (o) { return norm(o) === norm(b); }) === i; });
+        if (bs.length > MAX_BADGES) errs.push('up to ' + MAX_BADGES + ' badges');
+        else if (bs.some(function (b) { return b.length > BADGE_LEN; })) errs.push('badges can be up to ' + BADGE_LEN + ' characters');
+        else row.badges = bs;
+      }
+      var catS = get('category');
+      if (catS !== undefined || !cur) {
+        if (!catS) errs.push('category is empty');
+        else {
+          var c = catByPath[pathKey(catS)];
+          if (!c) errs.push('unknown category “' + catS + '” (write it as Main > Sub, like the Categories page)');
+          else row.category_id = c.id;
+        }
+      }
+      var descS = get('description');
+      if (descS !== undefined) {
+        if (descS.length > 1000) errs.push('description is longer than 1000 characters');
+        else row.description = descS || null;
+      }
+      var imgS = get('image_url');
+      if (imgS !== undefined) {
+        if (imgS && !/^https?:\/\/\S+$/i.test(imgS)) errs.push('image_url must start with https://');
+        else row.image_url = imgS || null;
+      }
+
+      if (errs.length) { out.errors.push({ n: r.n, name: name || (cur && cur.name) || '', msg: errs.join('; ') }); return; }
+      if (cur) {
+        var patch = {};
+        Object.keys(row).forEach(function (k) {
+          var a = row[k], b = cur[k];
+          var same = Array.isArray(a) ? JSON.stringify(a) === JSON.stringify(b || [])
+            : typeof a === 'number' ? b != null && Number(b) === a
+            : a === null ? b == null
+            : k === 'sale_ends_at' ? !!b && new Date(a).getTime() === new Date(b).getTime()
+            : a === b;
+          if (!same) patch[k] = a;
+        });
+        if (Object.keys(patch).length) out.updates.push({ p: cur, patch: patch }); else out.same++;
+      } else {
+        row.is_available = row.is_available !== false;
+        row.is_featured = !!row.is_featured;
+        if (!row.badges) row.badges = [];
+        row.images = [];
+        if (row.sale_price === undefined) row.sale_price = null;
+        out.inserts.push(row);
+      }
+    });
+    return out;
+  }
+  var FIELD_LABELS = { name: 'name', price: 'price', sale_price: 'sale', sale_ends_at: 'sale end', stock_qty: 'stock', is_available: 'in stock',
+    is_featured: 'featured', badges: 'badges', category_id: 'category', description: 'description', image_url: 'photo' };
+
+  function showImportPreview(plan, fileName) {
+    var nU = plan.updates.length, nN = plan.inserts.length, nE = plan.errors.length, total = nU + nN;
+    var body = document.createElement('div');
+    body.className = 'cg-form';
+    body.innerHTML =
+      '<p class="pp-note" style="margin:0">From <b>' + esc(fileName) + '</b>. Nothing changes until you press Apply.' +
+        (nE ? ' Rows with errors are skipped: fix them in the file and import it again.' : '') + '</p>' +
+      '<div class="pp-imp-sum">' +
+        '<div><b>' + nU + '</b><span>to update</span></div>' +
+        '<div><b>' + nN + '</b><span>new</span></div>' +
+        '<div><b>' + plan.same + '</b><span>unchanged</span></div>' +
+        '<div class="' + (nE ? 'bad' : '') + '"><b>' + nE + '</b><span>with errors</span></div></div>' +
+      (S.noTools ? '<p class="cg-help" style="color:#B45309;font-weight:600">Sale, stock, badges and Featured are ignored until supabase/product-tools.sql is run.</p>' : '') +
+      (nE ? '<div class="field"><span class="cg-lbl">Errors</span><ul class="pp-imp-list bad">' + plan.errors.slice(0, 200).map(function (e) {
+          return '<li><b>Row ' + e.n + '</b>' + (e.name ? ' · ' + esc(e.name) : '') + ': ' + esc(e.msg) + '</li>';
+        }).join('') + (nE > 200 ? '<li>…and ' + (nE - 200) + ' more</li>' : '') + '</ul></div>' : '') +
+      (nU ? '<details class="pp-more-fields"><summary>Show the ' + plural(nU, 'update') + '</summary><ul class="pp-imp-list">' + plan.updates.slice(0, 300).map(function (u) {
+          return '<li><b>' + esc(u.p.name) + '</b>: ' + Object.keys(u.patch).map(function (k) {
+            var v = u.patch[k];
+            return esc(FIELD_LABELS[k] || k) + (k === 'price' || k === 'sale_price' ? ' ' + (v == null ? 'removed' : esc(naira(v))) : k === 'stock_qty' ? ' ' + (v == null ? 'not counted' : esc(String(v))) : '');
+          }).join(', ') + '</li>';
+        }).join('') + (nU > 300 ? '<li>…and ' + (nU - 300) + ' more</li>' : '') + '</ul></details>' : '') +
+      (nN ? '<details class="pp-more-fields"><summary>Show the ' + plural(nN, 'new product') + '</summary><ul class="pp-imp-list">' + plan.inserts.slice(0, 300).map(function (r) {
+          return '<li><b>' + esc(r.name) + '</b> · ' + esc(naira(r.price)) + ' · ' + esc(fullPath(S.catById[r.category_id])) + '</li>';
+        }).join('') + (nN > 300 ? '<li>…and ' + (nN - 300) + ' more</li>' : '') + '</ul></details>' : '') +
+      (!total ? '<p class="cg-help">' + (nE ? 'Nothing to apply: every changed row has an error.' : 'Nothing to change: the file matches your products.') + '</p>' : '');
+
+    async function apply(close) {
+      var failed = [], updated = 0, added = 0;
+      // Each row has its own values: small parallel batches of single-row updates.
+      await inBatches(plan.updates, 10, function (u) {
+        var patch = fitPayload(Object.assign({}, u.patch));
+        if (!Object.keys(patch).length) return Promise.resolve(null);
+        return A.sb.from('menu').update(patch).eq('id', u.p.id).then(function (r) { if (r.error) failed.push(u.p.name + ': ' + errMsg(r.error)); else updated++; return r; });
+      });
+      var parts = chunks(plan.inserts.map(function (r) { return fitPayload(Object.assign({}, r)); }), 100);
+      for (var i = 0; i < parts.length; i++) {
+        var ins = await A.sb.from('menu').insert(parts[i]);
+        if (ins.error) failed.push(plural(parts[i].length, 'new product') + ': ' + errMsg(ins.error)); else added += parts[i].length;
+      }
+      close();
+      try { await load(); } catch (e) { A.toast('Imported, but couldn’t reload the list: ' + errMsg(e), 'error'); }
+      ui.sel.clear(); ui.reorder = null;
+      renderAll();
+      var msg = 'Updated ' + plural(updated, 'product') + ', added ' + added + '.';
+      if (failed.length) A.toast(msg + ' Couldn’t save ' + failed.length + ': ' + failed.slice(0, 3).join(' · ') + (failed.length > 3 ? ' …' : ''), 'error');
+      else A.toast(msg + (nE ? ' ' + plural(nE, 'row') + ' with errors skipped.' : ''), 'success');
+    }
+    A.modal({ title: 'Import products', body: body, wide: true, actions: [
+      { label: 'Cancel', variant: 'ghost', onClick: function (close) { close(); } },
+      { label: total ? 'Apply ' + plural(total, 'change') : 'Nothing to apply', variant: 'primary', disabled: !total, loadingLabel: 'Importing…', onClick: function (close) { return apply(close); } }
+    ] });
+  }
+
   /* ---------------- Register ---------------- */
 
   async function mount(el) {
@@ -1469,11 +2481,16 @@
     el.innerHTML = '';
     el.appendChild(wrap);
     root = wrap;
+    ui.reorder = null; ui.sel = new Set();
     wrap.innerHTML = '<div class="page-head"><div><h1>Products</h1><p class="pp-sub">Loading products…</p></div></div><div class="pp-grid">' + A.skeletonBlocks(8, 'pp-sk') + '</div>';
     wrap.addEventListener('click', onClick);
     wrap.addEventListener('input', onInput);
     wrap.addEventListener('change', onChange);
     wrap.addEventListener('error', onImgError, true);
+    wrap.addEventListener('dragstart', onDragStart);
+    wrap.addEventListener('dragover', onDragOver);
+    wrap.addEventListener('drop', onDrop);
+    wrap.addEventListener('dragend', onDragEnd);
     try {
       await load();
     } catch (e) {

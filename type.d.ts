@@ -26,6 +26,19 @@ export interface MenuItem {
     /** Always a subcategory id. */
     category_id: string | null;
     created_at: string;
+    /** Sale: applies while below `price` and before sale_ends_at (null = no end). See lib/pricing.ts. */
+    sale_price?: number | string | null;
+    sale_ends_at?: string | null;
+    /** Extra photos shown after image_url (the main photo) on the product page. */
+    images?: string[] | null;
+    /** null = not counted; 0 = sold out; the server refuses more than this. */
+    stock_qty?: number | null;
+    /** Labels like "New", "Best seller", "Spicy". */
+    badges?: string[] | null;
+    /** Order inside its category: lower first, then name A–Z. */
+    sort_order?: number | null;
+    /** Shown in Home's "Featured" row. */
+    is_featured?: boolean | null;
 }
 
 /**

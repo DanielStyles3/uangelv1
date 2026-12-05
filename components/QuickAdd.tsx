@@ -7,10 +7,14 @@ import Animated, { FadeIn, FadeOut, ReduceMotion, useAnimatedStyle, useReducedMo
 
 import { getProductsNeedingChoices } from "@/lib/api";
 import { isExportProduct } from "@/lib/catalog";
+import { effectivePrice } from "@/lib/pricing";
 import { C, F, orangeGlow, useTheme } from "@/lib/theme";
 import { useCartStore } from "@/store/cart.store";
 
-type Product = { id: string; name: string; price: number | string; image_url?: string | null; emoji?: string | null; category_id?: string | null };
+type Product = {
+    id: string; name: string; price: number; image_url?: string | null; emoji?: string | null; category_id?: string | null;
+    sale_price?: number | string | null; sale_ends_at?: string | null; stock_qty?: number | null;
+};
 
 const NONE: never[] = [];
 const appear = FadeIn.duration(160).reduceMotion(ReduceMotion.System);
@@ -37,6 +41,7 @@ export default function QuickAdd({ item, size = 38 }: { item: Product; size?: nu
         prev.current = qty;
     }, [qty, reduce, scale]);
     const pop = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
+    const atStockLimit = typeof item.stock_qty === "number" && qty >= item.stock_qty;
 
     const add = async () => {
         // Export products go on the export list from their page, never straight into the cart.
@@ -44,8 +49,11 @@ export default function QuickAdd({ item, size = 38 }: { item: Product; size?: nu
         if ((await getProductsNeedingChoices()).has(item.id)) {
             return router.push({ pathname: "/menu/[id]", params: { id: item.id } });
         }
+        // Counted stock: never more than what's left (the server would refuse the order).
+        if (atStockLimit) return;
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-        addItem({ id: item.id, name: item.name, price: Number(item.price), image_url: item.image_url ?? null, emoji: item.emoji ?? null, customizations: NONE });
+        // The sale price when there is one, so the cart matches what checkout charges.
+        addItem({ id: item.id, name: item.name, price: effectivePrice(item), image_url: item.image_url ?? null, emoji: item.emoji ?? null, customizations: NONE });
     };
     const less = () => {
         Haptics.selectionAsync().catch(() => {});
@@ -70,8 +78,9 @@ export default function QuickAdd({ item, size = 38 }: { item: Product; size?: nu
                         <Ionicons name={qty === 1 ? "trash-outline" : "remove"} size={15} color="#fff" />
                     </TouchableOpacity>
                     <Text style={styles.num} accessibilityLiveRegion="polite">{qty}</Text>
-                    <TouchableOpacity onPress={add} hitSlop={6} style={[styles.btn, { height: size }]} accessibilityRole="button"
-                        accessibilityLabel={`One more ${item.name}`}>
+                    <TouchableOpacity onPress={add} hitSlop={6} style={[styles.btn, { height: size }, atStockLimit && styles.off]} accessibilityRole="button"
+                        disabled={atStockLimit} accessibilityState={{ disabled: atStockLimit }}
+                        accessibilityLabel={atStockLimit ? `No more ${item.name} left` : `One more ${item.name}`}>
                         <Ionicons name="add" size={16} color="#fff" />
                     </TouchableOpacity>
                 </Animated.View>
@@ -84,5 +93,6 @@ const styles = StyleSheet.create({
     add: { backgroundColor: C.orange, alignItems: "center", justifyContent: "center" },
     pill: { flexDirection: "row", alignItems: "center", backgroundColor: C.ink },
     btn: { width: 30, alignItems: "center", justifyContent: "center" },
+    off: { opacity: 0.35 },
     num: { minWidth: 14, textAlign: "center", fontFamily: F.bold, fontSize: 14, color: "#fff" },
 });

@@ -6,9 +6,11 @@ import { Ionicons } from "@expo/vector-icons";
 import Animated, { FadeInDown } from "react-native-reanimated";
 
 import ProductImage from "@/components/ProductImage";
+import SalePrice from "@/components/SalePrice";
 import { CAMPAIGN_FLYER, campaignEnd, campaignGoal, campaignLive } from "@/constants/campaign";
 import { getCampaignProducts, getCampaignProgress } from "@/lib/api";
 import { formatNaira } from "@/lib/format";
+import { effectivePrice, isSoldOut } from "@/lib/pricing";
 import useFetch from "@/lib/useFetch";
 import { Palette, shadowFor, useTheme, useThemedStyles } from "@/lib/theme";
 
@@ -50,7 +52,7 @@ export default function Christmas() {
     const { data: count } = useFetch({ fn: getCampaignProgress });
     // Christmas pre-order products (set in Admin › Products): no delivery, count toward the goal.
     const { data: packsData } = useFetch({ fn: getCampaignProducts });
-    const packs = (packsData ?? []).filter((p) => p.is_available !== false);
+    const packs = (packsData ?? []).filter((p) => !isSoldOut(p));
     const left = useCountdown();
     const live = campaignLive();
     const done = count ?? 0;
@@ -135,21 +137,21 @@ export default function Christmas() {
                             // Several packs: two across, like the normal product grid.
                             <View style={styles.grid}>
                                 {packs.map((pack) => (
-                                    <TouchableOpacity key={pack.id} style={styles.card} activeOpacity={0.88} onPress={() => openProduct(pack.id)} accessibilityRole="button" accessibilityLabel={`${pack.name}, ${formatNaira(pack.price)}`}>
+                                    <TouchableOpacity key={pack.id} style={styles.card} activeOpacity={0.88} onPress={() => openProduct(pack.id)} accessibilityRole="button" accessibilityLabel={`${pack.name}, ${formatNaira(effectivePrice(pack))}`}>
                                         <View style={styles.cardImg}>
                                             <ProductImage imageUrl={pack.image_url} className="size-full" resizeMode="cover" />
                                         </View>
                                         <Text style={styles.cardName} numberOfLines={2}>{pack.name}</Text>
                                         <View style={styles.miniTag}><Ionicons name="heart" size={11} color={green} /><Text style={styles.miniTagText} numberOfLines={1}>No delivery fee</Text></View>
                                         <View style={styles.cardBottom}>
-                                            <Text style={[styles.cardPrice, { color: pal.dark ? RED_LIGHT : RED }]}>{formatNaira(pack.price)}</Text>
+                                            <SalePrice item={pack} style={[styles.cardPrice, { color: pal.dark ? RED_LIGHT : RED }]} stacked />
                                             <View style={styles.cardAdd}><Ionicons name="arrow-forward" size={15} color="#fff" /></View>
                                         </View>
                                     </TouchableOpacity>
                                 ))}
                             </View>
                         ) : packs.map((pack) => (
-                        <TouchableOpacity key={pack.id} style={styles.pack} activeOpacity={0.88} onPress={() => openProduct(pack.id)} accessibilityRole="button" accessibilityLabel={`${pack.name}, ${formatNaira(pack.price)}`}>
+                        <TouchableOpacity key={pack.id} style={styles.pack} activeOpacity={0.88} onPress={() => openProduct(pack.id)} accessibilityRole="button" accessibilityLabel={`${pack.name}, ${formatNaira(effectivePrice(pack))}`}>
                             <View style={styles.packImg}>
                                 <ProductImage imageUrl={pack.image_url} className="size-full" resizeMode="cover" size="full" />
                             </View>
@@ -160,7 +162,7 @@ export default function Christmas() {
                                     <View style={styles.packTag}><Ionicons name="heart" size={13} color={green} /><Text style={styles.packTagText}>Feeds someone in need</Text></View>
                                 </View>
                                 <View style={styles.cardBottom}>
-                                    <Text style={styles.packPrice}>{formatNaira(pack.price)}</Text>
+                                    <SalePrice item={pack} style={styles.packPrice} stacked />
                                     <View style={styles.packBtn}><Text style={styles.packBtnText}>Pre-order</Text><Ionicons name="arrow-forward" size={15} color="#fff" /></View>
                                 </View>
                             </View>

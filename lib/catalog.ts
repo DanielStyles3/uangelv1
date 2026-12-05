@@ -2,6 +2,7 @@ import { getHomeProducts, HomeProduct, OPTION_GROUP_COLUMNS } from "@/lib/api";
 import { warmAppConfig } from "@/lib/appConfig";
 import { emitShopChange, getCached, warm } from "@/lib/dataCache";
 import { prefetchThumbs } from "@/lib/images";
+import { byShelfOrder } from "@/lib/pricing";
 import { supabase } from "@/lib/supabase";
 import { AppState, AppStateStatus } from "react-native";
 import { Category, MenuItem, OptionGroup, SubcategoryWithCount } from "@/type";
@@ -192,14 +193,14 @@ export const isExportProduct = (item?: { category_id?: string | null } | null): 
 export const snapExportCategory = (): Category | undefined =>
     catalog()?.categories.find((x) => x.is_export && !x.parent_id) ?? catalog()?.categories.find((x) => x.is_export);
 
-/** Products of a category and everything inside it (any depth), A–Z like the server. */
+/** Products of a category and everything inside it (any depth), in shelf order (sort_order, then A–Z) like the server. */
 export const snapMenu = (categoryId?: string | null): MenuItem[] | undefined => {
     const c = catalog();
     if (!c || !categoryId) return undefined;
     const ids = treeIds(c, categoryId);
     return c.products
         .filter((p) => inCategories(p, ids))
-        .sort((a, b) => a.name.localeCompare(b.name));
+        .sort(byShelfOrder);
 };
 
 // ---------------------------------------------------------------------------
@@ -254,7 +255,7 @@ export const childrenOf = (c: Catalog, id: string) =>
 
 /** Products sitting directly in this category (not in the ones inside it). */
 export const productsIn = (c: Catalog, id: string) =>
-    c.products.filter((p) => p.category_id === id || !!p.extra_category_ids?.includes(id)).sort((a, b) => a.name.localeCompare(b.name));
+    c.products.filter((p) => p.category_id === id || !!p.extra_category_ids?.includes(id)).sort(byShelfOrder);
 
 /** How many products are in this category or anywhere inside it (empty branches are hidden). */
 export const countIn = (c: Catalog, id: string) => {

@@ -12,6 +12,8 @@ import ProductImage from "@/components/ProductImage";
 import useFetch from "@/lib/useFetch";
 import { getCached } from "@/lib/dataCache";
 import { cancelOrder, getCampaignProducts, getOrder } from "@/lib/api";
+import { snapProduct } from "@/lib/catalog";
+import { effectivePrice, isSoldOut } from "@/lib/pricing";
 import { supabase } from "@/lib/supabase";
 import { openPayment } from "@/lib/payments";
 import { extraLabel, formatDateTime, formatNaira, formatNigerianPhone } from "@/lib/format";
@@ -205,10 +207,13 @@ export default function OrderDetails() {
         for (const item of items) {
             if (!item.menu_id) continue; // product no longer exists
             const extras = (item.customizations ?? []).reduce((s, c) => s + Number(c.price), 0);
+            // Today's price (a sale may have started or ended) when the shop copy has the product.
+            const now = snapProduct(item.menu_id);
+            if (now && isSoldOut(now)) continue;
             addItem({
                 id: item.menu_id,
                 name: item.name,
-                price: Number(item.unit_price) - extras,
+                price: now ? effectivePrice(now) : Number(item.unit_price) - extras,
                 image_url: item.image_url,
                 // Keeps cake choices too (size, flavour) and typed answers (the message on the cake).
                 customizations: (item.customizations ?? []).map((c) => ({

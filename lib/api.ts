@@ -23,7 +23,7 @@ import {
 
 // Also embed the product's subcategory photo: products without their own photo
 // (until the admin uploads one) show their subcategory's picture instead.
-const MENU_COLUMNS = 'id, name, description, image_url, emoji, price, hide_price, rating, calories, protein, is_available, is_campaign, category_id, delivery_fee, delivery_note, created_at, categories(image_url)';
+const MENU_COLUMNS = 'id, name, description, image_url, emoji, price, hide_price, rating, calories, protein, is_available, is_campaign, category_id, delivery_fee, delivery_note, created_at, sale_price, sale_ends_at, images, stock_qty, badges, sort_order, is_featured, categories(image_url)';
 
 type MenuRow = MenuItem & { categories?: { image_url: string | null } | null };
 const withFallbackPhoto = ({ categories, ...item }: MenuRow): MenuItem => ({
@@ -304,7 +304,8 @@ export const getMenu = async ({ category, query, limit }: GetMenuParams): Promis
     // Products filed elsewhere that are also shown in this category (or one inside it).
     const extra = ids ? [...new Set((await getExtraCategoryLinks()).filter((l) => ids.includes(l.category_id)).map((l) => l.menu_id))] : [];
     const rows = await readMenuPages((count) => {
-        let request = menuQuery(count).order('name').order('id');
+        // A category: the admin's order (sort_order), then A–Z. The whole shop (search): A–Z.
+        let request = ids ? menuQuery(count).order('sort_order').order('name').order('id') : menuQuery(count).order('name').order('id');
         if (ids) request = extra.length ? request.or(`category_id.in.(${ids.join(',')}),id.in.(${extra.join(',')})`) : request.in('category_id', ids);
         if (query) request = request.ilike('name', `%${query.replace(/[%_]/g, '\\$&')}%`);
         return request;
