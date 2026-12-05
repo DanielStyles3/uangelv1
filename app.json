@@ -17,7 +17,7 @@
         "backgroundColor": "#FD652A"
       },
       "package": "com.uangelfoods.app",
-      "versionCode": 31
+      "versionCode": 32
     },
     "web": {
       "bundler": "metro",
