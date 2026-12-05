@@ -31,7 +31,7 @@ const digitsOnly = (s: string) => s.replace(/[^\d]/g, "");
 const MAX_COUNT = 100000;
 
 /**
- * Bulk & export order request: cartons of drinks, bags of foodstuff, small chops for events,
+ * Bulk & export order request for Local Market foodstuff (bags, cartons, crates),
  * goods to ship abroad. No payment here; saved as a request (Admin › Requests, My requests)
  * and we reply with a quote on WhatsApp or phone.
  * Opened with ?productId= (a product to prefill) or ?product= (just a name).
@@ -189,7 +189,7 @@ export default function BulkOrder() {
                 </View>
 
                 <ScrollView contentContainerStyle={[styles.body, { paddingBottom: 40 }]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-                    <Text style={styles.intro}>Cartons of drinks, bags of foodstuff, small chops for events or goods to ship abroad. Tell us what you need and we’ll send you a quote.</Text>
+                    <Text style={styles.intro}>Local Market foodstuff by the bag, carton or crate, delivered in Nigeria or shipped abroad. Tell us what you need and we’ll send you a quote.</Text>
 
                     <Field title="What do you need?">
                         {item ? (
@@ -207,7 +207,7 @@ export default function BulkOrder() {
                                 </TouchableOpacity>
                             </View>
                         ) : (
-                            <Input icon="cube-outline" value={what} onChangeText={setWhat} placeholder="e.g. Coca-Cola 50cl, rice, small chops" maxLength={120} />
+                            <Input icon="cube-outline" value={what} onChangeText={setWhat} placeholder="e.g. Rice, beans, palm oil, garri" maxLength={120} />
                         )}
                     </Field>
 

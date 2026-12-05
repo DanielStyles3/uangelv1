@@ -545,8 +545,8 @@ function ProductDetails() {
                         </View>
                     )}
 
-                    {/* Large quantities or export: a quote instead of the cart */}
-                    {!enquiry && !editLine && (
+                    {/* Local Market products in large quantities or for export: a quote instead of the cart */}
+                    {!enquiry && !editLine && /local market/i.test(mainCategory?.name ?? "") && (
                         <TouchableOpacity style={styles.bulkLink} onPress={() => router.push({ pathname: "/bulk-order", params: { productId: item.id } })}
                             accessibilityRole="button" accessibilityLabel={`Buying ${item.name} in bulk or for export? Get a quote`}>
                             <Ionicons name="cube-outline" size={18} color={p.orangeText} />

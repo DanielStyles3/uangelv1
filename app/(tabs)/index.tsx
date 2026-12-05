@@ -321,7 +321,7 @@ function Home() {
                 <View style={styles.bulkIcon}><Ionicons name="cube-outline" size={22} color={p.orangeText} /></View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.bulkTitle}>Bulk & export orders</Text>
-                  <Text style={styles.bulkBody}>Cartons of drinks, bags of foodstuff, small chops for events or goods shipped abroad. Get a quote.</Text>
+                  <Text style={styles.bulkBody}>Local Market foodstuff by the bag, carton or crate, delivered in Nigeria or shipped abroad. Get a quote.</Text>
                 </View>
                 <Ionicons name="chevron-forward" size={18} color={p.faint} />
               </ScalePress>
