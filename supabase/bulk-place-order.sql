@@ -1,4 +1,5 @@
--- place_order with bulk packs: the LIVE function (as of 2026-12-05) plus "bulk_pack_id".
+-- place_order with bulk packs: the LIVE function plus "bulk_pack_id", and required
+-- "choose" questions with no choices are skipped (as in the app).
 -- Run after bulk-and-categories.sql.
 
 CREATE OR REPLACE FUNCTION public.place_order(p_items jsonb, p_address text, p_city text, p_state text, p_phone text, p_payment_method text DEFAULT 'paystack'::text, p_note text DEFAULT NULL::text, p_delivery_plan text DEFAULT 'together'::text)
@@ -283,6 +284,8 @@ begin
         select string_agg(g.name, ', ' order by g.sort_order) into v_missing
           from public.option_groups g
          where g.menu_id = v_menu.id and g.required
+           -- A "choose" question with no choices yet can't be answered (the app hides it too).
+           and (g.kind not in ('single', 'multi', 'qty') or exists (select 1 from public.option_values v where v.group_id = g.id))
            and not exists (select 1 from public.option_values v where v.group_id = g.id and v.id = any (v_opt_ids))
            and not exists (select 1 from jsonb_array_elements(v_opt) t where t ->> 'group_id' = g.id::text)
            and not exists (select 1 from jsonb_array_elements(v_texts) t where t ->> 'id' = g.id::text);
