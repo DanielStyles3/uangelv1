@@ -101,7 +101,7 @@ function Home() {
   const rows = useMemo(() => productCategories
       .map((category) => ({
         category,
-        items: (products ?? []).filter((p) => p.main_category_id === category.id).slice(0, ROW_SIZE),
+        items: (products ?? []).filter((p) => p.main_category_id === category.id || !!p.extra_main_ids?.includes(category.id)).slice(0, ROW_SIZE),
       }))
       .filter((r) => r.items.length > 0),
     [productCategories, products]);

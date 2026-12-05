@@ -226,6 +226,15 @@ export interface DeliveryQuote {
     has_both: boolean;
 }
 
+/** A way to buy a product in bulk (Local Market: "Full bag 50kg"). Its price is the whole pack's. */
+export interface BulkPack {
+    id: string;
+    menu_id: string;
+    name: string;
+    price: number;
+    sort_order: number;
+}
+
 export interface CartCustomization {
     id: string;
     name: string;
@@ -233,6 +242,7 @@ export interface CartCustomization {
     price: number;
     /**
      * 'topping' | 'side' (add-ons), 'option' (a chosen option value), 'optqty' (a "how many" choice),
+     * 'bulk' (bought as a bulk pack: id = pack id, price = pack price − the single price),
      * 'text' / 'number' / 'date' / 'photo' / 'yesno' (id = option group id).
      */
     type: string;

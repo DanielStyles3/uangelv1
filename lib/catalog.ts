@@ -1,10 +1,10 @@
-import { getHomeProducts, HomeProduct, OPTION_GROUP_COLUMNS } from "@/lib/api";
+import { BULK_PACK_COLUMNS, getHomeProducts, HomeProduct, OPTION_GROUP_COLUMNS } from "@/lib/api";
 import { warmAppConfig } from "@/lib/appConfig";
 import { emitShopChange, getCached, warm } from "@/lib/dataCache";
 import { prefetchThumbs } from "@/lib/images";
 import { supabase } from "@/lib/supabase";
 import { AppState, AppStateStatus } from "react-native";
-import { Category, MenuItem, OptionGroup, SubcategoryWithCount } from "@/type";
+import { BulkPack, Category, MenuItem, OptionGroup, SubcategoryWithCount } from "@/type";
 
 /**
  * One snapshot of the whole shop (every category at every level + every product), loaded while
@@ -16,6 +16,8 @@ export type Catalog = {
     products: HomeProduct[];
     /** "Customise" questions by product id (cakes: size, flavour…). Products with none aren't listed. */
     options?: Record<string, OptionGroup[]>;
+    /** Bulk packs by product id (Local Market: by the bag, carton…). Products with none aren't listed. */
+    bulk?: Record<string, BulkPack[]>;
 };
 
 export const CATALOG_KEY = "shop:catalog:{}";
@@ -40,11 +42,25 @@ const loadAllOptionGroups = async (): Promise<{ data: OptionGroup[] | null; erro
     }
 };
 
+/** Every bulk pack (paged like the questions), or null if they can't be read. */
+const loadAllBulkPacks = async (): Promise<BulkPack[] | null> => {
+    const PAGE = 1000;
+    const all: BulkPack[] = [];
+    for (let from = 0; ; from += PAGE) {
+        const { data, error } = await supabase.from("bulk_packs").select(BULK_PACK_COLUMNS)
+            .order("sort_order").order("price").order("id").range(from, from + PAGE - 1);
+        if (error) return null;
+        all.push(...((data ?? []) as BulkPack[]));
+        if ((data ?? []).length < PAGE) return all;
+    }
+};
+
 export const loadCatalog = async (): Promise<Catalog> => {
-    const [cats, products, opts] = await Promise.all([
+    const [cats, products, opts, packs] = await Promise.all([
         supabase.from("categories").select(`${CATEGORY_COLUMNS}, menu (count)`).order("sort_order"),
         getHomeProducts(),
         loadAllOptionGroups(),
+        loadAllBulkPacks(),
     ]);
     if (cats.error) throw new Error(cats.error.message);
     const categories = ((cats.data ?? []) as unknown as (Category & { menu: { count: number }[] })[])
@@ -58,7 +74,13 @@ export const loadCatalog = async (): Promise<Catalog> => {
             (options[g.menu_id] ??= []).push({ ...g, option_values: [...(g.option_values ?? [])].sort((a, b) => a.sort_order - b.sort_order) });
         }
     }
-    return { categories, products, options };
+    // Bulk packs per product; only trusted when the query worked (before the table exists it doesn't).
+    let bulk: Record<string, BulkPack[]> | undefined;
+    if (packs) {
+        bulk = {};
+        for (const b of packs) (bulk[b.menu_id] ??= []).push({ ...b, price: Number(b.price) });
+    }
+    return { categories, products, options, bulk };
 };
 
 /**
@@ -99,7 +121,7 @@ export const listenForShopChanges = () => {
         }, 1500 + Math.random() * 20_000);
     };
     // site_settings = App settings (contacts, fees, wording, forms) and the banners' text.
-    const tables = ["menu", "categories", "option_groups", "option_values", "promotions", "site_settings", "request_questions"];
+    const tables = ["menu", "categories", "option_groups", "option_values", "promotions", "site_settings", "request_questions", "bulk_packs", "menu_categories"];
     let channel: ReturnType<typeof supabase.channel> | null = null;
     let retry: ReturnType<typeof setTimeout> | null = null;
     let firstLink = true; // the app already loads the shop at launch
@@ -178,13 +200,24 @@ export const snapProduct =(id?: string | null): MenuItem | undefined =>
 /** Every product, best-rated first (Home rows). */
 export const snapProducts = (): HomeProduct[] | undefined => catalog()?.products;
 
+/** Is the product filed in (or also shown in) one of these categories? */
+export const inCategories = (p: HomeProduct, ids: Set<string>) =>
+    (!!p.category_id && ids.has(p.category_id)) || !!p.extra_category_ids?.some((x) => ids.has(x));
+
+/** A product's bulk packs ([] = none), or undefined when the snapshot can't tell. */
+export const snapBulkPacks = (menuId?: string | null): BulkPack[] | undefined => {
+    const c = catalog();
+    if (!menuId || !c?.bulk || !c.products.some((p) => p.id === menuId)) return undefined;
+    return c.bulk[menuId] ?? [];
+};
+
 /** Products of a category and everything inside it (any depth), A–Z like the server. */
 export const snapMenu = (categoryId?: string | null): MenuItem[] | undefined => {
     const c = catalog();
     if (!c || !categoryId) return undefined;
     const ids = treeIds(c, categoryId);
     return c.products
-        .filter((p) => p.category_id && ids.has(p.category_id))
+        .filter((p) => inCategories(p, ids))
         .sort((a, b) => a.name.localeCompare(b.name));
 };
 
@@ -240,10 +273,10 @@ export const childrenOf = (c: Catalog, id: string) =>
 
 /** Products sitting directly in this category (not in the ones inside it). */
 export const productsIn = (c: Catalog, id: string) =>
-    c.products.filter((p) => p.category_id === id).sort((a, b) => a.name.localeCompare(b.name));
+    c.products.filter((p) => p.category_id === id || !!p.extra_category_ids?.includes(id)).sort((a, b) => a.name.localeCompare(b.name));
 
 /** How many products are in this category or anywhere inside it (empty branches are hidden). */
 export const countIn = (c: Catalog, id: string) => {
     const ids = treeIds(c, id);
-    return c.products.reduce((n, p) => n + (p.category_id && ids.has(p.category_id) ? 1 : 0), 0);
+    return c.products.reduce((n, p) => n + (inCategories(p, ids) ? 1 : 0), 0);
 };

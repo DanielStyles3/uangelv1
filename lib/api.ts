@@ -2,6 +2,7 @@ import { supabase } from "@/lib/supabase";
 import { clearPersonalCache, onShopChange } from "@/lib/dataCache";
 import { rememberCategory, rememberOptions, rememberProducts } from "@/lib/productCache";
 import {
+    BulkPack,
     Category,
     CreateUserParams,
     Customization,
@@ -281,12 +282,39 @@ const readMenuPages = async (makeQuery: (count?: 'exact') => ReturnType<typeof m
     return rows;
 };
 
+/**
+ * Products shown in more than one category: (product, extra category) pairs. The product's own
+ * category_id stays its main one. [] if the table isn't there yet or the request fails.
+ */
+export type ExtraCategoryLink = { menu_id: string; category_id: string };
+export const getExtraCategoryLinks = async (): Promise<ExtraCategoryLink[]> => {
+    const PAGE = 1000;
+    const all: ExtraCategoryLink[] = [];
+    for (let from = 0; ; from += PAGE) {
+        const { data, error } = await supabase.from('menu_categories').select('menu_id, category_id')
+            .order('menu_id').order('category_id').range(from, from + PAGE - 1);
+        if (error) return all;
+        all.push(...((data ?? []) as ExtraCategoryLink[]));
+        if ((data ?? []).length < PAGE) return all;
+    }
+};
+
+/** A product's bulk packs (Local Market: by the bag, carton or crate), cheapest first. */
+export const getBulkPacks = async ({ id }: { id: string }): Promise<BulkPack[]> => {
+    const { data, error } = await supabase.from('bulk_packs').select(BULK_PACK_COLUMNS).eq('menu_id', id).order('sort_order').order('price');
+    if (error) return [];
+    return (data ?? []) as BulkPack[];
+};
+export const BULK_PACK_COLUMNS = 'id, menu_id, name, price, sort_order';
+
 /** Search a category and all its descendants, or the entire shop. */
 export const getMenu = async ({ category, query, limit }: GetMenuParams): Promise<MenuItem[]> => {
     const ids = category ? [...descendantIds(await getCategoryTree(), category)] : undefined;
+    // Products filed elsewhere that are also shown in this category (or one inside it).
+    const extra = ids ? [...new Set((await getExtraCategoryLinks()).filter((l) => ids.includes(l.category_id)).map((l) => l.menu_id))] : [];
     const rows = await readMenuPages((count) => {
         let request = menuQuery(count).order('name').order('id');
-        if (ids) request = request.in('category_id', ids);
+        if (ids) request = extra.length ? request.or(`category_id.in.(${ids.join(',')}),id.in.(${extra.join(',')})`) : request.in('category_id', ids);
         if (query) request = request.ilike('name', `%${query.replace(/[%_]/g, '\\$&')}%`);
         return request;
     }, limit ? Number(limit) : undefined);
@@ -327,26 +355,42 @@ export const getCampaignProgress = async (): Promise<number> => {
     return Number(data) || 0;
 }
 
-export type HomeProduct = MenuItem & { main_category_id: string | null };
+export type HomeProduct = MenuItem & {
+    main_category_id: string | null;
+    /** Other categories it's also shown in, and their main categories (Home rows). */
+    extra_category_ids?: string[];
+    extra_main_ids?: string[];
+};
 
 /**
  * Every product, best-rated first, tagged with its MAIN category. This
  * feeds Home's "Top rated" row and its per-category rows.
  */
 export const getHomeProducts = async (): Promise<HomeProduct[]> => {
-    const [rows, tree] = await Promise.all([
+    const [rows, tree, links] = await Promise.all([
         readMenuPages((count) => menuQuery(count)
             .order('rating', { ascending: false, nullsFirst: false })
             .order('name')
             .order('id')),
         getCategoryTree(),
+        getExtraCategoryLinks(),
     ]);
+    const extras = new Map<string, string[]>();
+    for (const l of links) extras.set(l.menu_id, [...(extras.get(l.menu_id) ?? []), l.category_id]);
 
-    return rememberProducts(rows.map((item) => ({
-        ...withFallbackPhoto(item),
-        // The top of the product's branch (works at any depth: Local Market › Fruits › Bananas).
-        main_category_id: rootId(tree, item.category_id),
-    })));
+    return rememberProducts(rows.map((item) => {
+        const main = rootId(tree, item.category_id);
+        const extra = (extras.get(item.id) ?? []).filter((c) => c !== item.category_id);
+        return {
+            ...withFallbackPhoto(item),
+            // The top of the product's branch (works at any depth: Local Market › Fruits › Bananas).
+            main_category_id: main,
+            ...(extra.length ? {
+                extra_category_ids: extra,
+                extra_main_ids: [...new Set(extra.map((c) => rootId(tree, c)).filter((m): m is string => !!m && m !== main))],
+            } : {}),
+        };
+    }));
 }
 
 // ---------------------------------------------------------------------------
@@ -566,6 +610,8 @@ export const placeOrder = async ({ items, address, city, state, phone, note, pay
                 addons: all.filter((c) => c.type === 'topping' || c.type === 'side').map((c) => ({ id: c.id, qty: c.qty ?? 1 })),
                 option_ids: all.filter((c) => c.type === 'option').map((c) => c.id),
                 option_qty: all.filter((c) => c.type === 'optqty').map((c) => ({ id: c.id, qty: c.qty ?? 1 })),
+                // Bought as a bulk pack (the server charges the pack's price).
+                bulk_pack_id: all.find((c) => c.type === 'bulk')?.id ?? null,
                 // Typed answers: messages, the number on a number cake (priced by digits), dates, photos, yes / no.
                 texts: all.filter((c) => typed.includes(c.type)).map((c) => ({ group_id: c.id, text: c.text ?? '' })),
             };

@@ -36,6 +36,18 @@
 .pp-dlv .select { width: 100%; }
 .pp-custom { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .pp-custom span { font-size: 11px; font-weight: 700; color: #0F5B78; background: #E6F2F7; border-radius: 999px; padding: 2px 8px; }
+/* Product card: extra categories ("Also show in") and bulk packs */
+.pp-extra span { color: var(--grey-2); background: var(--line-2); }
+.pp-extra span.pk { color: #8A3A12; background: var(--orange-soft); }
+/* Product editor: "Also show in" chips and the bulk pack rows */
+.pp-x { border: 0; background: none; padding: 0 0 0 2px; font: inherit; font-size: 15px; line-height: 1; color: inherit; cursor: pointer; }
+.pp-x:focus-visible { outline: none; box-shadow: var(--focus); border-radius: 4px; }
+.pp-packs { display: flex; flex-direction: column; gap: 8px; }
+.pp-pack { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) auto auto auto; gap: 6px; align-items: center; }
+.pp-pack .pp-pk-hint, .pp-pack .cg-err { grid-column: 1 / -1; }
+.pp-pack .pp-pk-hint { font-size: 12px; font-weight: 600; color: var(--muted); margin-top: -2px; }
+.pp-pack .cg-err:empty { display: none; }
+@media (max-width: 480px) { .pp-pack { grid-template-columns: minmax(0, 1fr) auto auto auto; } .pp-pack > .input { grid-column: 1 / -1; } }
 /* Order detail: delivery runs for mixed carts (today / tomorrow) */
 .dl-run { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 10px 0 6px; padding: 8px 12px; border-radius: 10px; background: #FFF4EE; border: 1px solid #FDBA9B; }
 .dl-run b { font-size: 13.5px; color: #9A3412; }

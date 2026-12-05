@@ -15,7 +15,7 @@ import QuickAdd from "@/components/QuickAdd";
 import ScalePress from "@/components/ScalePress";
 import SubcategoryTile from "@/components/SubcategoryTile";
 import { getCategory, getSubcategories } from "@/lib/api";
-import { Catalog, childrenOf, countIn, pathTo, priceOnRequest, productsIn, snapCategory, snapSubcategories, treeIds } from "@/lib/catalog";
+import { Catalog, childrenOf, countIn, inCategories, pathTo, priceOnRequest, productsIn, snapCategory, snapSubcategories, treeIds } from "@/lib/catalog";
 import { formatNaira } from "@/lib/format";
 import { prefetchThumbs } from "@/lib/images";
 import { riseIn } from "@/lib/motion";
@@ -125,14 +125,14 @@ function ShopCategory({ snap, main, sel }: { snap: Catalog; main: Category; sel?
         const subs = childrenOf(snap, node).filter(live);
         if (!subs.length) {
             const ids = treeIds(snap, node);
-            return [{ key: node, title: null, items: snap.products.filter((p) => p.category_id && ids.has(p.category_id)).sort((a, b) => a.name.localeCompare(b.name)) }];
+            return [{ key: node, title: null, items: snap.products.filter((p) => inCategories(p, ids)).sort((a, b) => a.name.localeCompare(b.name)) }];
         }
         const own = productsIn(snap, node);
         return [
             ...(own.length ? [{ key: `${node}:own`, title: null, items: own }] : []),
             ...subs.map((s) => {
                 const ids = treeIds(snap, s.id);
-                return { key: s.id, title: s.name, items: snap.products.filter((p) => p.category_id && ids.has(p.category_id)).sort((a, b) => a.name.localeCompare(b.name)) };
+                return { key: s.id, title: s.name, items: snap.products.filter((p) => inCategories(p, ids)).sort((a, b) => a.name.localeCompare(b.name)) };
             }),
         ];
     }, [snap, main.id, tab, chip]); // eslint-disable-line react-hooks/exhaustive-deps

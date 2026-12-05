@@ -57,7 +57,10 @@
       fetchAll(function () {
         return sb.from('order_items').select('menu_id,quantity,orders!inner(payment_status,paid_at)')
           .eq('orders.payment_status', 'paid').gte('orders.paid_at', since).order('id');
-      }).catch(function () { return []; })
+      }).catch(function () { return []; }),
+      // Bulk packs and extra categories (supabase/bulk-and-categories.sql). Missing tables = none.
+      fetchAll(function () { return sb.from('bulk_packs').select('id,menu_id,name,price,sort_order').order('sort_order').order('created_at'); }).catch(function () { return []; }),
+      fetchAll(function () { return sb.from('menu_categories').select('menu_id,category_id').order('menu_id'); }).catch(function () { return []; })
     ]);
     var cats = r[0], catById = {}, subsBy = {};
     cats.forEach(function (c) { catById[c.id] = c; });
@@ -69,7 +72,8 @@
       cats: cats, catById: catById, subsBy: subsBy,
       mains: cats.filter(function (c) { return !c.parent_id && c.kind !== 'service'; }).sort(sortCats),
       products: r[1].map(function (p) { if (p.is_available === undefined) p.is_available = true; return p; }),
-      customs: r[2], links: r[3], sold: sold, optGroups: r[4] || []
+      customs: r[2], links: r[3], sold: sold, optGroups: r[4] || [],
+      packs: r[6] || [], extraCats: r[7] || []
     };
   }
 
@@ -125,6 +129,40 @@
   function colorOf(p) { var m = mainOf(p); return (m && m.color) || '#FE8C00'; }
   function photoOf(p) { var s = subOf(p); return p.image_url || (s && s.image_url) || null; }
   function linksFor(id) { return S.links.filter(function (l) { return l.menu_id === id; }).map(function (l) { return l.customization_id; }); }
+  /** Extra categories the product also shows in (menu_categories), never the main one. */
+  function extraFor(p) {
+    return S.extraCats.filter(function (l) { return l.menu_id === p.id && l.category_id !== p.category_id && S.catById[l.category_id]; })
+      .map(function (l) { return l.category_id; });
+  }
+  /** The product's bulk packs (bulk_packs), in the order customers see them. */
+  function packsFor(id) {
+    return S.packs.filter(function (k) { return k.menu_id === id; })
+      .sort(function (a, b) { return (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0); });
+  }
+  /** "Food › Small Chops": the whole path, main category included. */
+  function fullPath(c) {
+    if (!c) return '';
+    var r = rootCat(c);
+    return r && r.id !== c.id ? r.name + ' › ' + pathName(c) : c.name;
+  }
+  /** Every shop category (any level), in display order: what "Also show in" can pick from. */
+  function allShopCats() {
+    var out = [];
+    S.mains.forEach(function (m) { out.push(m); branchOf(m.id).forEach(function (x) { out.push(x.c); }); });
+    return out;
+  }
+  var MAX_PACKS = 12;
+  /** "₦1,100 per kg" / "₦1,500 each" when the pack name says how much is in it ("Half bag 25kg", "Carton of 12"). */
+  function packHint(name, priceRaw) {
+    var price = Number(String(priceRaw).replace(/[,\s₦]/g, ''));
+    if (!String(priceRaw).trim() || !isFinite(price) || price <= 0) return '';
+    var s = String(name || ''), mt;
+    if ((mt = s.match(/(\d+(?:\.\d+)?)\s*(kg|kilo|kilos|kilograms?)\b/i))) return per(Number(mt[1]), 'kg');
+    if ((mt = s.match(/(\d+(?:\.\d+)?)\s*(l|litres?|liters?|ltrs?)\b/i))) return per(Number(mt[1]), 'litre');
+    if ((mt = s.match(/\b(?:of|x)\s*(\d+)\b/i) || s.match(/\b(\d+)\s*(?:pcs|pieces?|units?|bottles?|cans?|packs?|tubers?|eggs?)\b/i))) return per(Number(mt[1]), '');
+    return '';
+    function per(n, unit) { return n > 0 ? naira(Math.round(price / n)) + (unit ? ' per ' + unit : ' each') : ''; }
+  }
   function bestIds() {
     return Object.keys(S.sold).sort(function (a, b) { return S.sold[b] - S.sold[a]; }).slice(0, 10);
   }
@@ -207,8 +245,15 @@
     var q = norm(ui.q), best = ui.chip === 'best' ? bestIds() : null;
     var list = shopProducts().filter(function (p) {
       if (q && norm(p.name).indexOf(q) === -1 && norm(p.description).indexOf(q) === -1) return false;
-      if (ui.sub && !inBranch(p.category_id, ui.sub)) return false;   // the group and everything inside it
-      if (ui.main && !ui.sub) { var m = mainOf(p); if (!m || m.id !== ui.main) return false; }
+      // Main category or any of its extra categories ("Also show in").
+      if (ui.main || ui.sub) {
+        var ids = [p.category_id].concat(extraFor(p));
+        var hit = ids.some(function (id) {
+          if (ui.sub) return inBranch(id, ui.sub);   // the group and everything inside it
+          var m = rootCat(S.catById[id]); return !!m && m.id === ui.main;
+        });
+        if (!hit) return false;
+      }
       if (ui.chip === 'off' && p.is_available !== false) return false;
       if (ui.chip === 'nophoto' && p.image_url) return false;
       if (best && best.indexOf(p.id) === -1) return false;
@@ -256,6 +301,14 @@
               (p.affiliate_rate != null ? '<span>Affiliate ' + esc(String(Math.round(Number(p.affiliate_rate) * 1000) / 10)) + '%</span>' : '') +
             '</div>'
           : '') +
+        (function () {
+          if (p.is_campaign) return '';
+          var extra = extraFor(p), nPacks = packsFor(p.id).length;
+          if (!extra.length && !nPacks) return '';
+          return '<div class="pp-custom pp-extra">' +
+            extra.map(function (id) { var c = S.catById[id]; return '<span title="Also shows in ' + esc(fullPath(c)) + '">+ ' + esc(c.name) + '</span>'; }).join('') +
+            (nPacks ? '<span class="pk">' + plural(nPacks, 'bulk pack') + '</span>' : '') + '</div>';
+        })() +
         '<div class="pp-row"><button type="button" class="pp-switch" role="switch" aria-checked="' + on + '" data-stock="' + esc(p.id) + '" aria-label="' + esc(p.name) + ' in stock"><i></i>' + (on ? 'In stock' : 'Sold out') + '</button>' +
           '<button type="button" class="btn btn-ghost btn-sm" data-edit="' + esc(p.id) + '">Edit</button></div>' +
         (hasOptionsUI(p) ? '<button type="button" class="btn btn-ghost btn-sm pp-optbtn" data-options="' + esc(p.id) + '" style="margin-top:6px;width:100%;justify-content:center">Sizes &amp; options</button>' : '') +
@@ -335,8 +388,19 @@
       calories: editing && p.calories != null ? String(p.calories) : '',
       protein: editing && p.protein != null ? String(p.protein) : '',
       addons: editing ? linksFor(p.id) : [],
+      // "Also show in" (menu_categories) and bulk packs (bulk_packs); prices kept as typed text.
+      extras: editing ? extraFor(p) : [],
+      packs: editing ? packsFor(p.id).map(function (k) { return { id: k.id, name: k.name, price: String(Number(k.price)) }; }) : [],
       file: null, objUrl: null, removed: false
     };
+    /** Everything the admin can change, to tell whether there are unsaved changes. */
+    function snapshot() {
+      return JSON.stringify([draft.name, draft.price, draft.main, draft.sub, draft.description, draft.on, draft.hidePrice, draft.giving,
+        draft.fee, draft.when, draft.rate, draft.rating, draft.calories, draft.protein, draft.addons.slice().sort(),
+        draft.extras.slice().sort(), draft.packs.map(function (k) { return [k.id || '', k.name, k.price]; }), !!draft.file, draft.removed]);
+    }
+    var initialSnap = snapshot();
+    function isDirty() { return snapshot() !== initialSnap; }
     var currentUrl = editing ? p.image_url : null;
     var uid = 'pp' + Math.random().toString(36).slice(2, 8);
     var form = document.createElement('form');
@@ -411,6 +475,15 @@
           '<span class="cg-help" data-level-warn style="color:#B45309;font-weight:600"' + (levelWarning(draft.sub) ? '' : ' hidden') + '>' + levelWarning(draft.sub) + '</span>' +
           '<span class="cg-err" data-err="sub" role="alert"></span></div>' +
       '</div>' +
+      '<div class="field" data-extra-wrap' + (draft.giving ? ' style="display:none"' : '') + '><label for="' + uid + '-extra">Also show in <span class="cg-opt">(optional)</span></label>' +
+        '<div class="pp-addons" data-extra-chips></div>' +
+        '<select id="' + uid + '-extra" class="select" data-extra-add></select>' +
+        '<span class="cg-help">Other categories this product also appears in. The category above stays its main one (delivery, price on request, where its page sits).</span></div>' +
+      '<fieldset class="pp-dlv" data-packs-wrap' + (draft.giving ? ' style="display:none"' : '') + '><legend>Bulk packs <span class="cg-opt">(optional)</span></legend>' +
+        '<span class="cg-help">For Local Market products: let customers buy by the bag, carton or crate. The pack price is the full price of the pack.</span>' +
+        '<div class="pp-packs" data-packs></div>' +
+        '<button type="button" class="btn btn-ghost btn-sm" data-pk-add style="align-self:flex-start">' + I.plus + 'Add pack</button>' +
+      '</fieldset>' +
       '<div class="field"><label for="' + uid + '-desc">Description <span class="cg-opt">(optional)</span></label>' +
         '<textarea id="' + uid + '-desc" name="description" class="textarea" rows="3" maxlength="1000" placeholder="What it is, size, what makes it special">' + esc(draft.description) + '</textarea></div>' +
       '<div class="pp-avail"><div><b>In stock</b><small>Turn off to show “Sold out” in the app without deleting the product.</small></div>' +
@@ -489,6 +562,76 @@
     }
     function dispose() { if (draft.objUrl) URL.revokeObjectURL(draft.objUrl); }
 
+    // ---- "Also show in" ----
+    function paintExtras() {
+      // The main category ("Where it goes") is never an extra one.
+      draft.extras = draft.extras.filter(function (id, i, a) { return id !== draft.sub && S.catById[id] && a.indexOf(id) === i; });
+      $('[data-extra-chips]').innerHTML = draft.extras.length
+        ? draft.extras.map(function (id) {
+            var c = S.catById[id];
+            return '<span class="pp-addon" aria-pressed="true">' + esc(fullPath(c)) +
+              ' <button type="button" class="pp-x" data-extra-del="' + esc(id) + '" aria-label="Remove ' + esc(fullPath(c)) + '">×</button></span>';
+          }).join('')
+        : '<span class="cg-help" style="margin:0">Only in its main category.</span>';
+      $('[data-extra-add]').innerHTML = '<option value="">Add a category…</option>' + allShopCats().filter(function (c) {
+        return c.id !== draft.sub && draft.extras.indexOf(c.id) === -1;
+      }).map(function (c) { return '<option value="' + esc(c.id) + '">' + esc(fullPath(c)) + '</option>'; }).join('');
+    }
+
+    // ---- Bulk packs ----
+    function paintPacks() {
+      var n = draft.packs.length;
+      $('[data-packs]').innerHTML = n ? draft.packs.map(function (k, i) {
+        var hint = packHint(k.name, k.price);
+        return '<div class="pp-pack">' +
+          '<input class="input" data-pk-name="' + i + '" maxlength="80" autocomplete="off" placeholder="e.g. Half bag 25kg" aria-label="Pack ' + (i + 1) + ' name" value="' + esc(k.name) + '">' +
+          '<div class="pp-money"><span aria-hidden="true">₦</span><input class="input" data-pk-price="' + i + '" inputmode="decimal" autocomplete="off" placeholder="28000" aria-label="Pack ' + (i + 1) + ' price" value="' + esc(k.price) + '"></div>' +
+          '<button type="button" class="cg-icon sm" data-pk-move="' + i + '" data-dir="-1" aria-label="Move pack ' + (i + 1) + ' up"' + (i === 0 ? ' disabled' : '') + '>↑</button>' +
+          '<button type="button" class="cg-icon sm" data-pk-move="' + i + '" data-dir="1" aria-label="Move pack ' + (i + 1) + ' down"' + (i === n - 1 ? ' disabled' : '') + '>↓</button>' +
+          '<button type="button" class="cg-icon sm" data-pk-del="' + i + '" aria-label="Remove pack ' + (i + 1) + '">×</button>' +
+          '<small class="pp-pk-hint" data-pk-hint="' + i + '"' + (hint ? '' : ' hidden') + '>' + esc(hint) + '</small>' +
+          '<span class="cg-err" data-pk-err="' + i + '" role="alert"></span></div>';
+      }).join('') : '<span class="cg-help" style="margin:0">No bulk packs: customers buy it one at a time.</span>';
+      var add = $('[data-pk-add]');
+      add.disabled = n >= MAX_PACKS;
+      add.title = n >= MAX_PACKS ? 'Up to ' + MAX_PACKS + ' packs' : '';
+    }
+    function packError(i, msg) {
+      var err = form.querySelector('[data-pk-err="' + i + '"]');
+      if (err) err.textContent = msg || '';
+      [form.querySelector('[data-pk-name="' + i + '"]'), form.querySelector('[data-pk-price="' + i + '"]')].forEach(function (ctl) {
+        if (!ctl) return;
+        var on = !!msg && (ctl.hasAttribute('data-pk-name') ? /name/i.test(msg) : /price/i.test(msg));
+        ctl.classList.toggle('cg-invalid', on);
+        if (on) ctl.setAttribute('aria-invalid', 'true'); else ctl.removeAttribute('aria-invalid');
+      });
+    }
+    /** Checks the packs; returns [{ name, price, sort_order, id? }] or null (errors shown). */
+    function readPacks() {
+      var out = [], firstBad = null;
+      draft.packs.forEach(function (k, i) {
+        packError(i, '');
+        var name = String(k.name || '').trim().replace(/\s+/g, ' ');
+        var raw = String(k.price || '').replace(/[,\s₦]/g, ''), price = Number(raw);
+        var msg = !name ? 'Enter a pack name, e.g. Half bag 25kg.'
+          : name.length > 80 ? 'Keep the pack name under 80 characters.'
+          : !raw || !isFinite(price) || price < 0 ? 'Enter the pack price, e.g. 28000.' : '';
+        if (msg) { packError(i, msg); if (!firstBad) firstBad = form.querySelector(/price/.test(msg) ? '[data-pk-price="' + i + '"]' : '[data-pk-name="' + i + '"]'); return; }
+        var row = { name: name, price: Math.round(price * 100) / 100, sort_order: i };
+        if (k.id) row.id = k.id;
+        out.push(row);
+      });
+      if (draft.packs.length > MAX_PACKS) { A.toast('Up to ' + MAX_PACKS + ' bulk packs per product.', 'error'); return { bad: $('[data-pk-add]') }; }
+      return firstBad ? { bad: firstBad } : { rows: out };
+    }
+    paintExtras();
+    paintPacks();
+    $('[data-extra-add]').addEventListener('change', function () {
+      if (this.value && draft.extras.indexOf(this.value) === -1) draft.extras.push(this.value);
+      paintExtras();
+      $('[data-extra-add]').focus();
+    });
+
     input.addEventListener('change', function () { take(input.files && input.files[0]); input.value = ''; });
     form.querySelector('label[for="' + uid + '-file"]').addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } });
     $('[data-remove]').addEventListener('click', function () { if (draft.objUrl) URL.revokeObjectURL(draft.objUrl); draft.file = null; draft.upload = null; draft.objUrl = null; draft.removed = true; paintPhoto(); });
@@ -498,6 +641,16 @@
     drop.addEventListener('click', function (e) { if (!e.target.closest('label, button, input')) input.click(); });
 
     form.addEventListener('input', function (e) {
+      var pk = e.target.getAttribute('data-pk-name'), pp = e.target.getAttribute('data-pk-price');
+      if (pk != null || pp != null) {
+        var ix = Number(pk != null ? pk : pp), k = draft.packs[ix];
+        if (!k) return;
+        if (pk != null) k.name = e.target.value; else k.price = e.target.value;
+        packError(ix, '');
+        var hEl = form.querySelector('[data-pk-hint="' + ix + '"]'), hint = packHint(k.name, k.price);
+        if (hEl) { hEl.textContent = hint; hEl.hidden = !hint; }
+        return;
+      }
       var n = e.target.name;
       if (n && draft.hasOwnProperty(n) && n !== 'main' && n !== 'sub') { draft[n] = e.target.value; fieldError(n, ''); }
       // New wedding cakes start as "Price on request" (until the admin flips the switch themselves).
@@ -509,11 +662,12 @@
       draft.main = this.value; draft.sub = ''; fieldError('main', ''); fieldError('sub', '');
       var sel = $('[name="sub"]'); sel.innerHTML = subOptions(); sel.disabled = !draft.main;
       paintLevelWarn();
+      paintExtras();
       paintPhoto();
       if (draft.main) sel.focus();
     });
     function paintLevelWarn() { var w = $('[data-level-warn]'), t = levelWarning(draft.sub); w.innerHTML = t; w.hidden = !t; }
-    $('[name="sub"]').addEventListener('change', function () { draft.sub = this.value; fieldError('sub', ''); paintLevelWarn(); paintPhoto(); });
+    $('[name="sub"]').addEventListener('change', function () { draft.sub = this.value; fieldError('sub', ''); paintLevelWarn(); paintExtras(); paintPhoto(); });
     // Placeholder/help shows the category's standard fee, so an empty box is self-explanatory.
     function paintFeeHint() {
       var m = S.catById[draft.main], std = standardFee(m && m.name);
@@ -524,6 +678,37 @@
     $('[name="main"]').addEventListener('change', paintFeeHint);
     $('[name="when"]').addEventListener('change', function () { draft.when = this.value; });
     form.addEventListener('click', function (e) {
+      var xb = e.target.closest('[data-extra-del]');
+      if (xb) {
+        var xid = xb.getAttribute('data-extra-del');
+        draft.extras = draft.extras.filter(function (id) { return id !== xid; });
+        paintExtras(); $('[data-extra-add]').focus();
+        return;
+      }
+      if (e.target.closest('[data-pk-add]')) {
+        if (draft.packs.length >= MAX_PACKS) return;
+        draft.packs.push({ id: null, name: '', price: '' });
+        paintPacks();
+        var last = form.querySelector('[data-pk-name="' + (draft.packs.length - 1) + '"]'); if (last) last.focus();
+        return;
+      }
+      var mv = e.target.closest('[data-pk-move]');
+      if (mv) {
+        var from = Number(mv.getAttribute('data-pk-move')), to = from + Number(mv.getAttribute('data-dir'));
+        if (to < 0 || to >= draft.packs.length) return;
+        draft.packs.splice(to, 0, draft.packs.splice(from, 1)[0]);
+        paintPacks();
+        var again = form.querySelector('[data-pk-move="' + to + '"][data-dir="' + mv.getAttribute('data-dir') + '"]');
+        if (again && !again.disabled) again.focus(); else { var nm = form.querySelector('[data-pk-name="' + to + '"]'); if (nm) nm.focus(); }
+        return;
+      }
+      var del = e.target.closest('[data-pk-del]');
+      if (del) {
+        draft.packs.splice(Number(del.getAttribute('data-pk-del')), 1);
+        paintPacks();
+        $('[data-pk-add]').focus();
+        return;
+      }
       var a = e.target.closest('[data-addon]');
       if (a) {
         var id = a.getAttribute('data-addon'), k = draft.addons.indexOf(id);
@@ -542,6 +727,8 @@
         $('[data-giving]').setAttribute('aria-checked', String(draft.giving));
         $('[data-cats]').style.display = draft.giving ? 'none' : '';
         $('[data-dlv]').style.display = draft.giving ? 'none' : '';
+        $('[data-extra-wrap]').style.display = draft.giving ? 'none' : '';
+        $('[data-packs-wrap]').style.display = draft.giving ? 'none' : '';
         fieldError('main', ''); fieldError('sub', '');
         return;
       }
@@ -584,6 +771,9 @@
       draft.fee = feeRaw;
       var fee = giving ? 0 : num('fee', 'Enter an amount in naira, e.g. 3000, or leave empty.', 0, null, false);
       var ratePct = giving ? null : num('rate', 'Use a percentage from 0 to 50, e.g. 7.5, or leave empty.', 0, 50, false);
+      // Pre-order packages hide these sections: their packs / extra categories are left as they are.
+      var packCheck = giving ? null : readPacks();
+      if (packCheck && packCheck.bad && !bad.length) { packCheck.bad.focus(); return; }
       if (bad.length) {
         bad.forEach(function (b) { fieldError(b[0], b[1]); });
         if (['rating', 'calories', 'protein'].indexOf(bad[0][0]) !== -1) form.querySelector('details').open = true;
@@ -643,9 +833,13 @@
           var ins = await A.sb.from('menu_customizations').insert(rows);
           if (ins.error) linkErr = ins.error; else S.links = S.links.concat(rows);
         }
+        var extraErr = giving ? null : await syncExtras(saved, editing);
+        var packErr = packCheck && packCheck.rows ? await syncPacks(saved, packCheck.rows, editing) : null;
         dispose();
         m.close();
-        if (linkErr) A.toast('Saved, but add-ons couldn’t be updated: ' + errMsg(linkErr), 'error');
+        if (packErr) A.toast('Saved, but bulk packs couldn’t be updated: ' + errMsg(packErr), 'error');
+        else if (extraErr) A.toast('Saved, but “Also show in” couldn’t be updated: ' + errMsg(extraErr), 'error');
+        else if (linkErr) A.toast('Saved, but add-ons couldn’t be updated: ' + errMsg(linkErr), 'error');
         else A.toast(editing ? 'Saved “' + saved.name + '”' : 'Added “' + saved.name + '”', 'success');
         renderAll();
       } catch (e) {
@@ -655,13 +849,62 @@
         if (m.isOpen()) A.setLoading(saveBtn, false);
       }
     }
+    /** menu_categories: add the new extra categories, delete the removed ones (never the main one). Returns an error or null. */
+    async function syncExtras(saved, wasEditing) {
+      var target = draft.extras.filter(function (id, i, a) { return id !== saved.category_id && S.catById[id] && a.indexOf(id) === i; });
+      var before = wasEditing ? S.extraCats.filter(function (l) { return l.menu_id === saved.id; }).map(function (l) { return l.category_id; }) : [];
+      var toDel = before.filter(function (id) { return target.indexOf(id) === -1; });
+      var toAdd = target.filter(function (id) { return before.indexOf(id) === -1; });
+      var err = null;
+      if (toDel.length) {
+        var d = await A.sb.from('menu_categories').delete().eq('menu_id', saved.id).in('category_id', toDel);
+        if (d.error) err = d.error;
+        else S.extraCats = S.extraCats.filter(function (l) { return !(l.menu_id === saved.id && toDel.indexOf(l.category_id) !== -1); });
+      }
+      if (toAdd.length) {
+        var rows = toAdd.map(function (cid) { return { menu_id: saved.id, category_id: cid }; });
+        var ins = await A.sb.from('menu_categories').insert(rows);
+        if (ins.error) err = ins.error; else S.extraCats = S.extraCats.concat(rows);
+      }
+      return err;
+    }
+    /** bulk_packs: delete removed packs, update kept ones (by id), insert new ones. Returns an error or null. */
+    async function syncPacks(saved, rows, wasEditing) {
+      var PACK_COLS = 'id,menu_id,name,price,sort_order';
+      var before = wasEditing ? packsFor(saved.id) : [];
+      var keep = rows.filter(function (r) { return r.id; }).map(function (r) { return r.id; });
+      var toDel = before.filter(function (k) { return keep.indexOf(k.id) === -1; }).map(function (k) { return k.id; });
+      var changed = rows.filter(function (r) {
+        if (!r.id) return false;
+        var o = before.find(function (k) { return k.id === r.id; });
+        return !o || o.name !== r.name || Number(o.price) !== r.price || Number(o.sort_order) !== r.sort_order;
+      }).map(function (r) { return { id: r.id, menu_id: saved.id, name: r.name, price: r.price, sort_order: r.sort_order }; });
+      var fresh = rows.filter(function (r) { return !r.id; }).map(function (r) { return { menu_id: saved.id, name: r.name, price: r.price, sort_order: r.sort_order }; });
+      if (!toDel.length && !changed.length && !fresh.length) return null;
+      var err = null, res;
+      if (toDel.length) { res = await A.sb.from('bulk_packs').delete().eq('menu_id', saved.id).in('id', toDel); if (res.error) err = res.error; }
+      if (!err && changed.length) { res = await A.sb.from('bulk_packs').upsert(changed, { onConflict: 'id' }); if (res.error) err = res.error; }
+      if (!err && fresh.length) { res = await A.sb.from('bulk_packs').insert(fresh); if (res.error) err = res.error; }
+      // Re-read this product's packs so the list matches the database (also after a partial failure).
+      var again = await A.sb.from('bulk_packs').select(PACK_COLS).eq('menu_id', saved.id).order('sort_order');
+      if (!again.error) S.packs = S.packs.filter(function (k) { return k.menu_id !== saved.id; }).concat(again.data || []);
+      return err;
+    }
     form.addEventListener('submit', function (e) { e.preventDefault(); save(); });
 
+    // Unsaved changes: ask before Cancel throws them away, and before leaving the Products page.
+    var prevGuard = A.leaveGuard;
+    function guard() { return !m.isOpen() || !isDirty() || window.confirm('You have unsaved changes to this product. Leave without saving?'); }
+    A.leaveGuard = guard;
+    function onClosed() { dispose(); if (A.leaveGuard === guard) A.leaveGuard = prevGuard; }
     var actions = [];
     if (editing) actions.push({ label: 'Delete', variant: 'danger', onClick: function (close) { deleteProduct(p, close); } });
-    actions.push({ label: 'Cancel', variant: 'ghost', onClick: function (close) { dispose(); close(); } });
+    actions.push({ label: 'Cancel', variant: 'ghost', onClick: function (close) {
+      if (!isDirty()) { close(); return; }
+      A.confirm('Discard your changes to this product?', { confirmLabel: 'Discard changes', cancelLabel: 'Keep editing' }).then(function (ok) { if (ok) close(); });
+    } });
     actions.push({ label: editing ? 'Save changes' : 'Add product', variant: 'primary', onClick: function () { save(); } });
-    m = A.modal({ title: draft.giving ? (editing ? 'Edit pre-order package' : 'New pre-order package') : (editing ? 'Edit product' : 'New product'), body: form, className: 'cg-drawer', actions: actions, onClose: dispose });
+    m = A.modal({ title: draft.giving ? (editing ? 'Edit pre-order package' : 'New pre-order package') : (editing ? 'Edit product' : 'New product'), body: form, className: 'cg-drawer', actions: actions, onClose: onClosed });
   }
 
   async function deleteProduct(p, closeEditor) {
@@ -672,6 +915,9 @@
     if (res.error) { A.toast('Couldn’t delete: ' + errMsg(res.error), 'error'); return; }
     S.products = S.products.filter(function (x) { return x.id !== p.id; });
     S.links = S.links.filter(function (l) { return l.menu_id !== p.id; });
+    // Packs and extra categories go with it (ON DELETE CASCADE).
+    S.packs = S.packs.filter(function (k) { return k.menu_id !== p.id; });
+    S.extraCats = S.extraCats.filter(function (l) { return l.menu_id !== p.id; });
     if (closeEditor) closeEditor();
     A.toast('Deleted “' + p.name + '”', 'success');
     renderAll();
