@@ -30,7 +30,7 @@ const withFallbackPhoto = ({ categories, ...item }: MenuRow): MenuItem => ({
     ...item,
     image_url: item.image_url ?? categories?.image_url ?? null,
 });
-const CATEGORY_COLUMNS = 'id, name, description, parent_id, emoji, color, image_url, sort_order, delivery_note, kind, enquiry_only, is_export, created_at';
+const CATEGORY_COLUMNS = '*';   // every column, so new ones (is_export…) never break older databases or newer apps
 const PROFILE_COLUMNS = 'id, name, email, avatar, phone, address, city, state, landmark, delivery_phone, created_at';
 const ORDER_COLUMNS = 'id, user_id, status, payment_method, payment_status, paystack_reference, paid_at, subtotal, delivery_fee, total, online_amount, balance_due, balance_collected_at, delivery_address, city, state, phone, note, delivery_plan, created_at';
 

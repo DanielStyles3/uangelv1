@@ -20,7 +20,7 @@ export type Catalog = {
 
 export const CATALOG_KEY = "shop:catalog:{}";
 
-const CATEGORY_COLUMNS = 'id, name, description, parent_id, emoji, color, image_url, sort_order, delivery_note, kind, enquiry_only, is_export, created_at';
+const CATEGORY_COLUMNS = '*';   // every column, so new ones (is_export…) never break older databases or newer apps
 
 /**
  * Every product's questions. The server sends at most 1,000 rows per request, so read in pages
