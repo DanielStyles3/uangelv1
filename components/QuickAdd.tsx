@@ -6,10 +6,11 @@ import * as Haptics from "expo-haptics";
 import Animated, { FadeIn, FadeOut, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withSequence, withSpring, withTiming } from "react-native-reanimated";
 
 import { getProductsNeedingChoices } from "@/lib/api";
+import { isExportProduct } from "@/lib/catalog";
 import { C, F, orangeGlow, useTheme } from "@/lib/theme";
 import { useCartStore } from "@/store/cart.store";
 
-type Product = { id: string; name: string; price: number | string; image_url?: string | null; emoji?: string | null };
+type Product = { id: string; name: string; price: number | string; image_url?: string | null; emoji?: string | null; category_id?: string | null };
 
 const NONE: never[] = [];
 const appear = FadeIn.duration(160).reduceMotion(ReduceMotion.System);
@@ -38,6 +39,8 @@ export default function QuickAdd({ item, size = 38 }: { item: Product; size?: nu
     const pop = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
 
     const add = async () => {
+        // Export products go on the export list from their page, never straight into the cart.
+        if (isExportProduct(item)) return router.push({ pathname: "/menu/[id]", params: { id: item.id, export: "1" } });
         if ((await getProductsNeedingChoices()).has(item.id)) {
             return router.push({ pathname: "/menu/[id]", params: { id: item.id } });
         }

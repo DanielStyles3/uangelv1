@@ -33,9 +33,9 @@
     var today = new Date(A.lagosDateKey(new Date()) + 'T12:00:00+01:00');
     return Math.round((d.getTime() - today.getTime()) / DAY);
   }
-  // Bulk & export orders (from the app) keep the quantity in guest_count and have no budget.
-  function isBulk(r) { return r.service === 'Bulk & Export'; }
-  function countText(r) { return isBulk(r) ? 'Qty ' + A.formatNumber(r.guest_count) : A.formatNumber(r.guest_count) + ' guests'; }
+  // Export quote requests (and older Bulk & export ones) keep the number of packs in guest_count and have no budget.
+  function isBulk(r) { return r.service === 'Export' || r.service === 'Bulk & Export'; }
+  function countText(r) { return r.service === 'Export' ? A.formatNumber(r.guest_count) + (r.guest_count === 1 ? ' pack' : ' packs') : isBulk(r) ? 'Qty ' + A.formatNumber(r.guest_count) : A.formatNumber(r.guest_count) + ' guests'; }
   function whenText(n) { return n == null ? '' : n < 0 ? Math.abs(n) + ' day' + (n === -1 ? '' : 's') + ' ago' : n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : 'In ' + n + ' days'; }
   function hoursSince(iso) { return (Date.now() - new Date(iso).getTime()) / 3600000; }
   function sentText(iso) { var h = hoursSince(iso); return h < 1 ? Math.max(1, Math.round(h * 60)) + ' min ago' : h < 48 ? Math.round(h) + 'h ago' : Math.round(h / 24) + ' days ago'; }
@@ -241,7 +241,7 @@
           (isBulk(r) ? '' : '<dt>Guests</dt><dd>' + A.formatNumber(r.guest_count) + '</dd>') +
           (r.needs && r.needs.length ? '<dt>They need</dt><dd>' + esc(r.needs.join(', ')) + '</dd>' : '') +
           (isBulk(r) ? '' : '<dt>Their budget</dt><dd>' + esc(A.formatNaira(r.budget)) + (perGuest ? ' <span class="cg-help">(' + esc(A.formatNaira(Math.round(perGuest))) + ' per guest)</span>' : '') + '</dd>') +
-          '<dt>Venue</dt><dd>' + esc(addr || '—') + (r.venue_type ? ' · ' + esc(r.venue_type.toLowerCase()) : '') + '</dd>' +
+          '<dt>' + (isBulk(r) ? 'Ship / deliver to' : 'Venue') + '</dt><dd>' + esc(addr || '—') + (r.venue_type ? ' · ' + esc(r.venue_type.toLowerCase()) : '') + '</dd>' +
           (r.details ? '<dt>Their notes</dt><dd>' + esc(r.details) + '</dd>' : '') +
         '</dl>' +
         '<div class="field"><label class="cg-lbl" for="rq-quote">Your quote</label>' +

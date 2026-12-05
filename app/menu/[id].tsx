@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Dimensions, FlatList, Linking, Pressable, Share, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { Dimensions, FlatList, Linking, Share, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { router, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -11,16 +11,17 @@ import Animated, {
 
 import useFetch from "@/lib/useFetch";
 import { cachedCategory, cachedOptions, cachedProduct } from "@/lib/productCache";
-import { priceOnRequest, snapBulkPacks, snapCategory, snapMenu, snapOptions, snapPath, snapProduct } from "@/lib/catalog";
-import { getBulkPacks, getCategory, getMenu, getMenuItem, getMenuItemCustomizations, getProductOptions } from "@/lib/api";
+import { isExportProduct, priceOnRequest, snapCategory, snapMenu, snapOptions, snapPath, snapProduct } from "@/lib/catalog";
+import { getCategory, getMenu, getMenuItem, getMenuItemCustomizations, getProductOptions } from "@/lib/api";
 import ProductOptions, { answerableGroups, answersToCart, cartToAnswers, missingRequired, OptionAnswers, StepHeader } from "@/components/ProductOptions";
 import { useCartStore } from "@/store/cart.store";
+import { exportCount, useExportStore } from "@/store/export.store";
 import { deliveryFeeForCategory, supportWhatsApp } from "@/constants";
 import { getAppConfig } from "@/lib/appConfig";
 import { extraLabel, formatNaira } from "@/lib/format";
 import ProductImage from "@/components/ProductImage";
 import QtyStepper from "@/components/QtyStepper";
-import { BulkPack, CartCustomization, Customization, MenuItem } from "@/type";
+import { CartCustomization, Customization, MenuItem } from "@/type";
 import Skeleton from "@/components/Skeleton";
 import { F, Palette, ThemeScope, shadowFor, useTheme, useThemedStyles } from "@/lib/theme";
 
@@ -151,83 +152,20 @@ const SimilarCard = ({ item }: { item: MenuItem }) => {
     );
 };
 
-/** The page in the customer's light / dark palette. */
-/**
- * "How do you want to buy it?" Single unit, or one of the product's bulk packs (Local Market:
- * half bag, full bag, carton…). The pack's price is the whole pack's.
- */
-function BulkPicker({ packs, single, packId, onChange }: { packs: BulkPack[]; single: number; packId: string | null; onChange: (id: string | null) => void }) {
-    const p = useTheme();
-    const s = useThemedStyles(makeBulkStyles);
-    const bulk = packId != null;
-    const pick = (id: string | null) => { Haptics.selectionAsync().catch(() => {}); onChange(id); };
-    return (
-        <View style={s.wrap}>
-            <Text style={s.label}>HOW DO YOU WANT TO BUY IT?</Text>
-            <View style={s.switch} accessibilityRole="tablist">
-                {[false, true].map((isBulk) => {
-                    const on = bulk === isBulk;
-                    return (
-                        <Pressable key={String(isBulk)} style={[s.seg, on && s.segOn]} accessibilityRole="tab" accessibilityState={{ selected: on }}
-                            onPress={() => pick(isBulk ? (packId ?? packs[0].id) : null)}>
-                            <Ionicons name={isBulk ? "cube" : "bag-handle-outline"} size={16} color={on ? "#fff" : p.muted} />
-                            <Text style={[s.segText, on && s.segTextOn]}>{isBulk ? "Buy in bulk" : "Single"}</Text>
-                        </Pressable>
-                    );
-                })}
-            </View>
-            {bulk ? (
-                <View style={s.list}>
-                    {packs.map((b) => {
-                        const on = b.id === packId;
-                        return (
-                            <Pressable key={b.id} style={[s.pack, on && s.packOn]} onPress={() => pick(b.id)}
-                                accessibilityRole="radio" accessibilityState={{ checked: on }} accessibilityLabel={`${b.name}, ${formatNaira(b.price)}`}>
-                                <View style={[s.radio, on && s.radioOn]}>{on && <View style={s.radioDot} />}</View>
-                                <Text style={s.packName} numberOfLines={2}>{b.name}</Text>
-                                <Text style={s.packPrice}>{formatNaira(b.price)}</Text>
-                            </Pressable>
-                        );
-                    })}
-                    <Text style={s.hint}>Need more, or shipping abroad? Ask for a quote below.</Text>
-                </View>
-            ) : (
-                <Text style={s.hint}>{formatNaira(single)} each · or switch to Buy in bulk for bags, cartons and crates.</Text>
-            )}
-        </View>
-    );
-}
-
-const makeBulkStyles = (p: Palette) => StyleSheet.create({
-    wrap: { marginTop: 18, gap: 10 },
-    label: { fontFamily: F.bold, fontSize: 11, letterSpacing: 1, color: p.faint },
-    switch: { flexDirection: "row", backgroundColor: p.field, borderRadius: 16, padding: 4, gap: 4 },
-    seg: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 11, borderRadius: 12 },
-    segOn: { backgroundColor: p.orange },
-    segText: { fontFamily: F.bold, fontSize: 14, color: p.muted },
-    segTextOn: { color: "#fff" },
-    list: { gap: 8 },
-    pack: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: 16, borderWidth: 1.5, borderColor: p.line, backgroundColor: p.card },
-    packOn: { borderColor: p.orange, backgroundColor: p.orangeSoft },
-    radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: p.faint, alignItems: "center", justifyContent: "center" },
-    radioOn: { borderColor: p.orange },
-    radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: p.orange },
-    packName: { flex: 1, fontFamily: F.semi, fontSize: 15, color: p.text },
-    packPrice: { fontFamily: F.h, fontSize: 16, color: p.text },
-    hint: { fontFamily: F.medium, fontSize: 12.5, color: p.muted },
-});
-
 export default function ProductPage() {
     return <ThemeScope><ProductDetails /></ThemeScope>;
 }
 
 function ProductDetails() {
     // `edit` = the cart line being changed (opened by tapping it in the cart).
-    const { id, edit } = useLocalSearchParams<{ id: string; edit?: string }>();
+    // `export` = opened from the Export category (the product may also be sold in Local Market).
+    const { id, edit, export: fromExport } = useLocalSearchParams<{ id: string; edit?: string; export?: string }>();
     const insets = useSafeAreaInsets();
     const p = useTheme();
     const styles = useThemedStyles(makeStyles);
     const { addItem, replaceItem, getTotalItems, getTotalPrice } = useCartStore();
+    const addToExportList = useExportStore((s) => s.add);
+    const exportListCount = useExportStore((s) => exportCount(s.items));
     const editIndex = edit != null && edit !== '' ? Number(edit) : -1;
     const editing = useCartStore((s) => (editIndex >= 0 && s.items[editIndex]?.id === id ? s.items[editIndex] : undefined));
     const [editLine] = useState(editing);   // the line as it was when the page opened
@@ -239,10 +177,6 @@ function ProductDetails() {
     const { data: fetchedOptions } = useFetch({ fn: getProductOptions, params: { id }, key: "shop:options" });
     const optionGroups = fetchedOptions ?? cachedOptions(id) ?? snapOptions(id);
     const [answers, setAnswers] = useState<OptionAnswers>({ picks: {}, texts: {} });
-    // Bulk packs (Local Market: by the bag, carton or crate). packId = the pack chosen, null = a single unit.
-    const { data: fetchedPacks } = useFetch({ fn: getBulkPacks, params: { id }, key: "shop:bulk" });
-    const packs = useMemo(() => fetchedPacks ?? snapBulkPacks(id) ?? [], [fetchedPacks, id]);
-    const [packId, setPackId] = useState<string | null>(() => editLine?.customizations?.find((c) => c.type === "bulk")?.id ?? null);
 
     // Product → its subcategory → main category (which carries the delivery note).
     const subcategoryId = item?.category_id ?? "";
@@ -357,7 +291,10 @@ function ProductDetails() {
     const deliveryShort = /var/i.test(deliveryNote) ? "Varies" : /next/i.test(deliveryNote) ? "Next day" : "Same day";
     // Made to order (Wedding Cakes): no cart. Customers send an enquiry; design and price are agreed on WhatsApp.
     // …and any product the admin set to "Price on request", wherever it's filed (the server applies the same rule).
-    const enquiry = !!subcategory?.enquiry_only || !!parentCategory?.enquiry_only || branch.some((c) => c.enquiry_only) || !!item.hide_price;
+    // Export (its own category, or opened from it): added to the export list and priced in a quote.
+    const exporting = !editLine && (fromExport === "1" || isExportProduct(item) || !!subcategory?.is_export || !!parentCategory?.is_export);
+    const priceAsked = !!subcategory?.enquiry_only || !!parentCategory?.enquiry_only || branch.some((c) => c.enquiry_only) || !!item.hide_price;
+    const enquiry = !exporting && priceAsked;
     // Cakes get the cake enquiry form; anything else on "Price on request" is asked about on WhatsApp.
     const cakeEnquiry = /cake/i.test(item.name) || branch.some((c) => /cake/i.test(c.name));
     // The customer's choices (size, flavour, add-ons…) go with the message, one per line.
@@ -373,14 +310,7 @@ function ProductDetails() {
     // so a required choice or a made-to-order product is never skipped.
     const ready = optionGroups != null && (!subcategoryId || !!subcategory) && (!parentId || !!parentCategory);
     const optionLines = answersToCart(groups, answers);
-    const pack = packs.find((b) => b.id === packId);
-    // Bought as a pack: the pack's price replaces the single price (kept as the difference, so
-    // price + choices adds up everywhere, like the server's order lines).
-    const bulkLine: CartCustomization[] = pack
-        ? [{ id: pack.id, name: `Bulk: ${pack.name}`, price: Number(pack.price) - Number(item.price), type: "bulk", unit_price: Number(pack.price) }]
-        : [];
     const unitPrice = Number(item.price)
-        + bulkLine.reduce((sum, c) => sum + c.price, 0)
         + selected.reduce((sum, c) => sum + Number(c.price), 0)
         + optionLines.reduce((sum, c) => sum + c.price, 0);
     const total = unitPrice * quantity;
@@ -398,7 +328,6 @@ function ProductDetails() {
         : { icon: "shield-checkmark-outline", value: "Paystack", label: "Secure pay" };
 
     const choiceSummary = [
-        ...bulkLine.map((c) => c.name),
         ...optionLines.map(extraLabel),
         ...[["Add-ons", selected.filter((c) => c.type !== "side")], ["Extras", selected.filter((c) => c.type === "side")]]
             .filter(([, list]) => (list as CartCustomization[]).length > 0)
@@ -407,6 +336,7 @@ function ProductDetails() {
 
     const buttonLabel = soldOut ? "Sold out right now"
         : missing.length ? missingLabel(missing[0])
+        : exporting ? (priceAsked ? "Add to export list" : `Add to export list · ${formatNaira(total)}`)
         : `${editLine ? "Update item" : "Add to cart"} · ${formatNaira(total)}`;
     const buttonA11y = soldOut ? buttonLabel
         : missing.length ? `Choose ${missing[0]} to continue${missing.length > 1 ? `, ${missing.length - 1} more required` : ""}`
@@ -440,7 +370,20 @@ function ProductDetails() {
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
             return scrollToOptions();
         }
-        const cartCustomizations: CartCustomization[] = [...bulkLine, ...optionLines, ...selected];
+        if (exporting) {
+            addToExportList({
+                id: item.id, name: item.name, image_url: item.image_url, emoji: item.emoji,
+                unit_price: priceAsked ? 0 : unitPrice, price_on_request: priceAsked || undefined,
+                choices: choiceSummary,
+            }, quantity);
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+            btnScale.set(withSequence(withSpring(0.94, { damping: 10, stiffness: 400 }), withSpring(1, { damping: 8 })));
+            setAdded(true);
+            if (addedTimer.current) clearTimeout(addedTimer.current);
+            addedTimer.current = setTimeout(() => setAdded(false), 4000);
+            return;
+        }
+        const cartCustomizations: CartCustomization[] = [...optionLines, ...selected];
         if (editLine) {
             // Editing from the cart: that line becomes this, then back to the cart.
             replaceItem(editIndex, { id: item.id, name: item.name, price: Number(item.price), image_url: item.image_url, emoji: item.emoji, customizations: cartCustomizations }, quantity);
@@ -488,7 +431,12 @@ function ProductDetails() {
                             </TouchableOpacity>
                         )}
                         <Text style={styles.name}>{item.name}</Text>
-                        {enquiry ? (
+                        {exporting && priceAsked ? (
+                            <View style={styles.priceRow}>
+                                <Text style={[styles.price, { fontSize: 20 }]}>Price on request</Text>
+                                <Text style={styles.priceNote}>priced in your export quote</Text>
+                            </View>
+                        ) : enquiry ? (
                             <View style={styles.priceRow}>
                                 <Text style={[styles.price, { fontSize: 20 }]}>{cakeEnquiry ? "Custom design" : "Price on request"}</Text>
                                 {cakeEnquiry && <Text style={styles.priceNote}>price on request</Text>}
@@ -509,7 +457,13 @@ function ProductDetails() {
 
                     {/* Info tiles */}
                     <Animated.View entering={FadeInDown.delay(110).springify().damping(16)} style={styles.tiles}>
-                        {enquiry ? (
+                        {exporting ? (
+                            <>
+                                <InfoTile icon="globe-outline" value="Worldwide" label="Ships to" />
+                                <InfoTile icon="airplane-outline" value="Air or sea" label="Shipping" />
+                                <InfoTile icon="document-text-outline" value="Quote first" label="Payment" />
+                            </>
+                        ) : enquiry ? (
                             <>
                                 <InfoTile icon="color-palette-outline" value="Made for you" label="Design" />
                                 <InfoTile icon="calendar-outline" value="Agreed" label="Delivery date" />
@@ -529,13 +483,6 @@ function ProductDetails() {
                             </>
                         )}
                     </Animated.View>
-
-                    {/* Single or bulk (only for products with bulk packs) */}
-                    {!enquiry && packs.length > 0 && (
-                        <Animated.View entering={FadeInDown.delay(140).springify().damping(16)}>
-                            <BulkPicker packs={packs} single={Number(item.price)} packId={packId} onChange={setPackId} />
-                        </Animated.View>
-                    )}
 
                     {/* Description */}
                     {item.description ? (
@@ -629,14 +576,12 @@ function ProductDetails() {
                         </View>
                     )}
 
-                    {/* Local Market products in large quantities or for export: a quote instead of the cart */}
-                    {!enquiry && !editLine && /local market/i.test(mainCategory?.name ?? "") && (
-                        <TouchableOpacity style={styles.bulkLink} onPress={() => router.push({ pathname: "/bulk-order", params: { productId: item.id } })}
-                            accessibilityRole="button" accessibilityLabel={`Buying ${item.name} in bulk or for export? Get a quote`}>
-                            <Ionicons name="cube-outline" size={18} color={p.orangeText} />
-                            <Text style={styles.bulkLinkText}>Buying in bulk or for export? <Text style={styles.bulkLinkStrong}>Get a quote</Text></Text>
-                            <Ionicons name="chevron-forward" size={16} color={p.faint} />
-                        </TouchableOpacity>
+                    {/* Export: what happens after adding */}
+                    {exporting && (
+                        <View style={styles.exportNote}>
+                            <Ionicons name="information-circle-outline" size={18} color={p.muted} />
+                            <Text style={styles.exportNoteText}>Nothing is paid now. Add what you need to your export list and send it. We reply with the full price: food, packing and shipping.</Text>
+                        </View>
                     )}
 
                     {/* Similar items */}
@@ -671,12 +616,21 @@ function ProductDetails() {
                     <TouchableOpacity style={styles.roundBtn} onPress={share} accessibilityLabel="Share">
                         <Ionicons name="share-outline" size={20} color={p.text} />
                     </TouchableOpacity>
-                    <TouchableOpacity style={styles.roundBtn} onPress={() => router.push("/bag")} accessibilityLabel={`Cart, ${cartCount} items`}>
-                        <Ionicons name="bag-handle-outline" size={21} color={p.text} />
-                        {cartCount > 0 && (
-                            <View style={styles.cartBadge}><Text style={styles.cartBadgeText}>{cartCount > 99 ? "99+" : cartCount}</Text></View>
-                        )}
-                    </TouchableOpacity>
+                    {exporting ? (
+                        <TouchableOpacity style={styles.roundBtn} onPress={() => router.push("/export-list")} accessibilityLabel={`Export list, ${exportListCount} items`}>
+                            <Ionicons name="globe-outline" size={21} color={p.text} />
+                            {exportListCount > 0 && (
+                                <View style={styles.cartBadge}><Text style={styles.cartBadgeText}>{exportListCount > 99 ? "99+" : exportListCount}</Text></View>
+                            )}
+                        </TouchableOpacity>
+                    ) : (
+                        <TouchableOpacity style={styles.roundBtn} onPress={() => router.push("/bag")} accessibilityLabel={`Cart, ${cartCount} items`}>
+                            <Ionicons name="bag-handle-outline" size={21} color={p.text} />
+                            {cartCount > 0 && (
+                                <View style={styles.cartBadge}><Text style={styles.cartBadgeText}>{cartCount > 99 ? "99+" : cartCount}</Text></View>
+                            )}
+                        </TouchableOpacity>
+                    )}
                 </View>
             </View>
 
@@ -685,11 +639,15 @@ function ProductDetails() {
                 <Animated.View entering={FadeInUp.springify().damping(15)} exiting={FadeOutDown} style={[styles.snack, { bottom: 100 + insets.bottom }]}>
                     <View style={styles.snackTick}><Ionicons name="checkmark" size={16} color="#fff" /></View>
                     <View style={{ flex: 1 }}>
-                        <Text style={styles.snackText}>Added to cart</Text>
-                        <Text style={styles.snackSub}>{cartCount} item{cartCount === 1 ? "" : "s"} · {formatNaira(getTotalPrice())} so far</Text>
+                        <Text style={styles.snackText}>{exporting ? "Added to export list" : "Added to cart"}</Text>
+                        <Text style={styles.snackSub}>
+                            {exporting
+                                ? `${exportListCount} item${exportListCount === 1 ? "" : "s"} on your list`
+                                : `${cartCount} item${cartCount === 1 ? "" : "s"} · ${formatNaira(getTotalPrice())} so far`}
+                        </Text>
                     </View>
-                    <TouchableOpacity onPress={() => router.push("/bag")} hitSlop={10}>
-                        <Text style={styles.snackAction}>View cart</Text>
+                    <TouchableOpacity onPress={() => router.push(exporting ? "/export-list" : "/bag")} hitSlop={10}>
+                        <Text style={styles.snackAction}>{exporting ? "View list" : "View cart"}</Text>
                     </TouchableOpacity>
                 </Animated.View>
             )}
@@ -730,7 +688,7 @@ function ProductDetails() {
                     <Text style={styles.qty}>{quantity}</Text>
                     <TouchableOpacity
                         style={[styles.stepBtn, styles.stepBtnPlus]}
-                        onPress={() => { Haptics.selectionAsync().catch(() => {}); setQuantity((q) => Math.min(50, q + 1)); }}
+                        onPress={() => { Haptics.selectionAsync().catch(() => {}); setQuantity((q) => Math.min(exporting ? 999 : 50, q + 1)); }}
                         accessibilityLabel="Increase quantity"
                     >
                         <Ionicons name="add" size={18} color={p.onStrong} />
@@ -747,7 +705,7 @@ function ProductDetails() {
                         accessibilityLabel={buttonA11y}
                         accessibilityState={{ disabled: soldOut || !ready }}
                     >
-                        <Ionicons name={soldOut ? "close-circle-outline" : missing.length ? "arrow-down-circle-outline" : "bag-add"} size={18} color="#fff" />
+                        <Ionicons name={soldOut ? "close-circle-outline" : missing.length ? "arrow-down-circle-outline" : exporting ? "globe-outline" : "bag-add"} size={18} color="#fff" />
                         <View style={styles.addBtnBody}>
                             <Text style={[styles.addBtnText, styles.addBtnLabel]} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.8}>
                                 {buttonLabel}
@@ -815,9 +773,8 @@ const makeStyles = (p: Palette) => StyleSheet.create({
     checkOn: { backgroundColor: p.orange, borderColor: p.orange },
 
     summary: { backgroundColor: p.card, ...shadowFor(p), borderRadius: 20, padding: 14, gap: 4 },
-    bulkLink: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 18, paddingVertical: 13, paddingHorizontal: 14, borderRadius: 18, borderWidth: 1, borderColor: p.line, backgroundColor: p.field },
-    bulkLinkText: { flex: 1, fontFamily: F.medium, fontSize: 13.5, color: p.muted },
-    bulkLinkStrong: { fontFamily: F.bold, color: p.orangeText },
+    exportNote: { flexDirection: "row", alignItems: "flex-start", gap: 10, marginTop: 18, paddingVertical: 13, paddingHorizontal: 14, borderRadius: 18, borderWidth: 1, borderColor: p.line, backgroundColor: p.field },
+    exportNoteText: { flex: 1, fontFamily: F.medium, fontSize: 13.5, lineHeight: 19, color: p.muted },
     summaryLabel: { fontFamily: "Quicksand-Bold", fontSize: 11.5, letterSpacing: 0.8, color: p.muted, marginBottom: 2 },
     summaryLine: { fontFamily: "Quicksand-Bold", fontSize: 13.5, color: p.text },
 

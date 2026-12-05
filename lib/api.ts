@@ -2,7 +2,6 @@ import { supabase } from "@/lib/supabase";
 import { clearPersonalCache, onShopChange } from "@/lib/dataCache";
 import { rememberCategory, rememberOptions, rememberProducts } from "@/lib/productCache";
 import {
-    BulkPack,
     Category,
     CreateUserParams,
     Customization,
@@ -31,7 +30,7 @@ const withFallbackPhoto = ({ categories, ...item }: MenuRow): MenuItem => ({
     ...item,
     image_url: item.image_url ?? categories?.image_url ?? null,
 });
-const CATEGORY_COLUMNS = 'id, name, description, parent_id, emoji, color, image_url, sort_order, delivery_note, kind, enquiry_only, created_at';
+const CATEGORY_COLUMNS = 'id, name, description, parent_id, emoji, color, image_url, sort_order, delivery_note, kind, enquiry_only, is_export, created_at';
 const PROFILE_COLUMNS = 'id, name, email, avatar, phone, address, city, state, landmark, delivery_phone, created_at';
 const ORDER_COLUMNS = 'id, user_id, status, payment_method, payment_status, paystack_reference, paid_at, subtotal, delivery_fee, total, online_amount, balance_due, balance_collected_at, delivery_address, city, state, phone, note, delivery_plan, created_at';
 
@@ -298,14 +297,6 @@ export const getExtraCategoryLinks = async (): Promise<ExtraCategoryLink[]> => {
         if ((data ?? []).length < PAGE) return all;
     }
 };
-
-/** A product's bulk packs (Local Market: by the bag, carton or crate), cheapest first. */
-export const getBulkPacks = async ({ id }: { id: string }): Promise<BulkPack[]> => {
-    const { data, error } = await supabase.from('bulk_packs').select(BULK_PACK_COLUMNS).eq('menu_id', id).order('sort_order').order('price');
-    if (error) return [];
-    return (data ?? []) as BulkPack[];
-};
-export const BULK_PACK_COLUMNS = 'id, menu_id, name, price, sort_order';
 
 /** Search a category and all its descendants, or the entire shop. */
 export const getMenu = async ({ category, query, limit }: GetMenuParams): Promise<MenuItem[]> => {
@@ -610,7 +601,7 @@ export const placeOrder = async ({ items, address, city, state, phone, note, pay
                 addons: all.filter((c) => c.type === 'topping' || c.type === 'side').map((c) => ({ id: c.id, qty: c.qty ?? 1 })),
                 option_ids: all.filter((c) => c.type === 'option').map((c) => c.id),
                 option_qty: all.filter((c) => c.type === 'optqty').map((c) => ({ id: c.id, qty: c.qty ?? 1 })),
-                // Bought as a bulk pack (the server charges the pack's price).
+                // A bulk pack (only in carts kept from older app versions; the server charges the pack's price).
                 bulk_pack_id: all.find((c) => c.type === 'bulk')?.id ?? null,
                 // Typed answers: messages, the number on a number cake (priced by digits), dates, photos, yes / no.
                 texts: all.filter((c) => typed.includes(c.type)).map((c) => ({ group_id: c.id, text: c.text ?? '' })),

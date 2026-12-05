@@ -49,6 +49,8 @@ export interface Category {
     kind: 'products' | 'service';
     /** Products here are made to order (Wedding Cakes): "Send an enquiry" instead of Add to cart. */
     enquiry_only?: boolean;
+    /** Export (and everything inside it): products go on the export list for a quote, not in the cart. */
+    is_export?: boolean;
     created_at: string;
 }
 
@@ -226,15 +228,6 @@ export interface DeliveryQuote {
     has_both: boolean;
 }
 
-/** A way to buy a product in bulk (Local Market: "Full bag 50kg"). Its price is the whole pack's. */
-export interface BulkPack {
-    id: string;
-    menu_id: string;
-    name: string;
-    price: number;
-    sort_order: number;
-}
-
 export interface CartCustomization {
     id: string;
     name: string;
@@ -242,7 +235,7 @@ export interface CartCustomization {
     price: number;
     /**
      * 'topping' | 'side' (add-ons), 'option' (a chosen option value), 'optqty' (a "how many" choice),
-     * 'bulk' (bought as a bulk pack: id = pack id, price = pack price − the single price),
+     * 'bulk' (only in carts from older app versions: a bulk pack, price = pack price − the single price),
      * 'text' / 'number' / 'date' / 'photo' / 'yesno' (id = option group id).
      */
     type: string;
@@ -303,6 +296,23 @@ export interface SavedCart {
     id: string;
     savedAt: string;
     items: CartItemType[];
+}
+
+/** A line on the export list (stored on the phone until it's sent as a quote request). */
+export interface ExportItem {
+    /** Line id: product id + its choices, so the same product in two pack sizes is two lines. */
+    key: string;
+    id: string;
+    name: string;
+    image_url: string | null;
+    emoji?: string | null;
+    /** Price of one with its choices (0 with priceOnRequest). */
+    unit_price: number;
+    /** "Price on request" products: priced in the quote. */
+    price_on_request?: boolean;
+    /** The chosen pack size and other choices, as text ("Pack size: 25kg bag"). */
+    choices: string[];
+    quantity: number;
 }
 
 export interface CartStore {

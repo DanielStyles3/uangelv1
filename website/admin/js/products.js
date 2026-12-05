@@ -303,11 +303,11 @@
           : '') +
         (function () {
           if (p.is_campaign) return '';
-          var extra = extraFor(p), nPacks = packsFor(p.id).length;
-          if (!extra.length && !nPacks) return '';
+          var extra = extraFor(p);
+          if (!extra.length) return '';
           return '<div class="pp-custom pp-extra">' +
             extra.map(function (id) { var c = S.catById[id]; return '<span title="Also shows in ' + esc(fullPath(c)) + '">+ ' + esc(c.name) + '</span>'; }).join('') +
-            (nPacks ? '<span class="pk">' + plural(nPacks, 'bulk pack') + '</span>' : '') + '</div>';
+            '</div>';
         })() +
         '<div class="pp-row"><button type="button" class="pp-switch" role="switch" aria-checked="' + on + '" data-stock="' + esc(p.id) + '" aria-label="' + esc(p.name) + ' in stock"><i></i>' + (on ? 'In stock' : 'Sold out') + '</button>' +
           '<button type="button" class="btn btn-ghost btn-sm" data-edit="' + esc(p.id) + '">Edit</button></div>' +
@@ -479,11 +479,6 @@
         '<div class="pp-addons" data-extra-chips></div>' +
         '<select id="' + uid + '-extra" class="select" data-extra-add></select>' +
         '<span class="cg-help">Other categories this product also appears in. The category above stays its main one (delivery, price on request, where its page sits).</span></div>' +
-      '<fieldset class="pp-dlv" data-packs-wrap' + (draft.giving ? ' style="display:none"' : '') + '><legend>Bulk packs <span class="cg-opt">(optional)</span></legend>' +
-        '<span class="cg-help">For Local Market products: let customers buy by the bag, carton or crate. The pack price is the full price of the pack.</span>' +
-        '<div class="pp-packs" data-packs></div>' +
-        '<button type="button" class="btn btn-ghost btn-sm" data-pk-add style="align-self:flex-start">' + I.plus + 'Add pack</button>' +
-      '</fieldset>' +
       '<div class="field"><label for="' + uid + '-desc">Description <span class="cg-opt">(optional)</span></label>' +
         '<textarea id="' + uid + '-desc" name="description" class="textarea" rows="3" maxlength="1000" placeholder="What it is, size, what makes it special">' + esc(draft.description) + '</textarea></div>' +
       '<div class="pp-avail"><div><b>In stock</b><small>Turn off to show “Sold out” in the app without deleting the product.</small></div>' +
@@ -625,7 +620,6 @@
       return firstBad ? { bad: firstBad } : { rows: out };
     }
     paintExtras();
-    paintPacks();
     $('[data-extra-add]').addEventListener('change', function () {
       if (this.value && draft.extras.indexOf(this.value) === -1) draft.extras.push(this.value);
       paintExtras();
@@ -728,7 +722,6 @@
         $('[data-cats]').style.display = draft.giving ? 'none' : '';
         $('[data-dlv]').style.display = draft.giving ? 'none' : '';
         $('[data-extra-wrap]').style.display = draft.giving ? 'none' : '';
-        $('[data-packs-wrap]').style.display = draft.giving ? 'none' : '';
         fieldError('main', ''); fieldError('sub', '');
         return;
       }
@@ -771,8 +764,8 @@
       draft.fee = feeRaw;
       var fee = giving ? 0 : num('fee', 'Enter an amount in naira, e.g. 3000, or leave empty.', 0, null, false);
       var ratePct = giving ? null : num('rate', 'Use a percentage from 0 to 50, e.g. 7.5, or leave empty.', 0, 50, false);
-      // Pre-order packages hide these sections: their packs / extra categories are left as they are.
-      var packCheck = giving ? null : readPacks();
+      // Bulk packs are retired (Export category instead): no longer edited here, existing rows are left alone.
+      var packCheck = null;
       if (packCheck && packCheck.bad && !bad.length) { packCheck.bad.focus(); return; }
       if (bad.length) {
         bad.forEach(function (b) { fieldError(b[0], b[1]); });

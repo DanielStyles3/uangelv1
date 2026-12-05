@@ -11,7 +11,7 @@
   var MAX_BYTES = 15 * 1024 * 1024;   // big camera photos are fine: they're shrunk before upload
   var DEFAULT_COLOR = '#FE8C00';
   var SWATCHES = ['#9D174D', '#991B1B', '#6B21A8', '#9A3412', '#166534', '#7A4419', '#0F5B78', '#FE8C00', '#181C2E'];
-  var COLS = 'id,name,description,parent_id,emoji,color,image_url,sort_order,delivery_note,kind,enquiry_only,created_at';
+  var COLS = 'id,name,description,parent_id,emoji,color,image_url,sort_order,delivery_note,kind,enquiry_only,is_export,created_at';
 
   function svg(d, size, sw) {
     return '<svg width="' + (size || 16) + '" height="' + (size || 16) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + (sw || 2.4) +
@@ -454,6 +454,7 @@
       kind: isMain ? (editing ? (item.kind || 'products') : 'products') : (parent.kind || 'products'),
       delivery_note: editing ? (item.delivery_note || '') : '',
       enquiry_only: editing ? !!item.enquiry_only : false,
+      is_export: editing ? !!item.is_export : false,
       emoji: editing ? item.emoji : null,
       file: null, objUrl: null, removed: false
     };
@@ -499,6 +500,12 @@
         '<div class="field" data-note-field><label for="' + uid + '-note">Delivery note <span class="cg-opt">(optional)</span></label>' +
           '<input id="' + uid + '-note" name="delivery_note" class="input" maxlength="120" autocomplete="off" placeholder="e.g. Standard next-day delivery" value="' + esc(draft.delivery_note) + '"></div>'
         : '') +
+      // Export: products go on the customer's export list and are sent for a quote (no cart, no payment).
+      (isMain ?
+        '<div class="pp-avail" data-export-field style="border:1.5px solid #9FC6E6;background:#F2F8FD"><div><b>Export category</b>' +
+          '<small>For foodstuff shipped abroad: customers pick products and pack sizes, add them to an export list and send it as a quote request (no cart, no payment in the app). Give each product a “Pack size” question (e.g. 10kg, 25kg, 50kg bag) with its price. Requests appear under Requests as “Export”.</small></div>' +
+          '<button type="button" class="pp-switch" role="switch" aria-checked="' + draft.is_export + '" data-export aria-label="Export category"><i></i></button></div>'
+        : '') +
       // Made to order (e.g. Wedding Cakes): no Add to cart, customers send an enquiry instead.
       (!isMain && draft.kind !== 'service' ?
         '<div class="pp-avail" style="border:1.5px solid #FDBA9B;background:#FFF8F4"><div><b>Enquiry only</b>' +
@@ -513,6 +520,8 @@
     var input = $('.cg-file'), drop = $('[data-drop]'), errEl = $('[data-photo-err]');
     var enqSw = $('[data-enquiry]');
     if (enqSw) enqSw.addEventListener('click', function () { draft.enquiry_only = !draft.enquiry_only; enqSw.setAttribute('aria-checked', String(draft.enquiry_only)); });
+    var expSw = $('[data-export]');
+    if (expSw) expSw.addEventListener('click', function () { draft.is_export = !draft.is_export; expSw.setAttribute('aria-checked', String(draft.is_export)); });
 
     function photoSrc() { return draft.objUrl || (!draft.removed ? currentUrl : null); }
     function ring() { return isMain ? draft.color : colorOf(parent); }
@@ -640,6 +649,7 @@
           payload.color = draft.color;
           payload.kind = draft.kind;
           payload.delivery_note = draft.delivery_note.trim() || null;
+          payload.is_export = draft.kind === 'products' && !!draft.is_export;
         } else if (draft.kind !== 'service') {
           payload.enquiry_only = !!draft.enquiry_only;
         }

@@ -24,6 +24,7 @@ import { C, F, orangeGlow, Palette, shadowFor, ThemeScope, useTheme, useThemedSt
 import useCatalog from "@/lib/useCatalog";
 import useFetch from "@/lib/useFetch";
 import { useCartStore } from "@/store/cart.store";
+import { exportCount, useExportStore } from "@/store/export.store";
 import { Category, MenuItem } from "@/type";
 
 const ORANGE = C.orange;
@@ -84,6 +85,10 @@ function ShopCategory({ snap, main, sel }: { snap: Catalog; main: Category; sel?
     const styles = useThemedStyles(makeStyles);
     const insets = useSafeAreaInsets();
     const cartCount = useCartStore((s) => s.items.reduce((n, i) => n + i.quantity, 0));
+    // Export: products go on the export list (sent for a quote), not in the cart.
+    const exporting = !!main.is_export;
+    const exportListCount = useExportStore((s) => exportCount(s.items));
+    const barCount = exporting ? exportListCount : cartCount;
     const listRef = useRef<FlatList<Row>>(null);
 
     // Only branches that actually hold products.
@@ -165,9 +170,10 @@ function ShopCategory({ snap, main, sel }: { snap: Catalog; main: Category; sel?
                 <TouchableOpacity style={styles.round} onPress={() => router.push({ pathname: "/search", params: { category: main.id } })} accessibilityLabel={`Search ${main.name}`}>
                     <Ionicons name="search" size={20} color={p.text} />
                 </TouchableOpacity>
-                <TouchableOpacity style={styles.round} onPress={() => router.push("/bag")} accessibilityLabel={`Cart, ${cartCount} items`}>
-                    <Ionicons name="bag-handle-outline" size={20} color={p.text} />
-                    {cartCount > 0 && <View style={styles.badge}><Text style={styles.badgeText}>{cartCount > 99 ? "99+" : cartCount}</Text></View>}
+                <TouchableOpacity style={styles.round} onPress={() => router.push(exporting ? "/export-list" : "/bag")}
+                    accessibilityLabel={exporting ? `Export list, ${exportListCount} items` : `Cart, ${cartCount} items`}>
+                    <Ionicons name={exporting ? "globe-outline" : "bag-handle-outline"} size={20} color={p.text} />
+                    {barCount > 0 && <View style={styles.badge}><Text style={styles.badgeText}>{barCount > 99 ? "99+" : barCount}</Text></View>}
                 </TouchableOpacity>
             </View>
 
@@ -212,10 +218,11 @@ function ShopCategory({ snap, main, sel }: { snap: Catalog; main: Category; sel?
                     ? <Animated.Text entering={riseIn(index, 50)} style={styles.section}>{r.title}</Animated.Text>
                     : (
                         <Animated.View entering={riseIn(index, 50)} style={styles.row}>
-                            {r.items.map((p) => <ProductTile key={p.id} item={p} />)}
+                            {r.items.map((p) => <ProductTile key={p.id} item={p} exporting={exporting} />)}
                         </Animated.View>
                     )}
-                contentContainerStyle={{ paddingHorizontal: GUTTER, paddingTop: 6, paddingBottom: (cartCount ? 190 : 110) + insets.bottom }}
+                ListHeaderComponent={exporting ? <ExportIntro /> : undefined}
+                contentContainerStyle={{ paddingHorizontal: GUTTER, paddingTop: 6, paddingBottom: (barCount ? 190 : 110) + insets.bottom }}
                 showsVerticalScrollIndicator={false}
                 initialNumToRender={8}
                 windowSize={9}
@@ -230,13 +237,13 @@ function ShopCategory({ snap, main, sel }: { snap: Catalog; main: Category; sel?
 
             {/* Jump anywhere in the category */}
             {tabs.length > 1 && (
-                <TouchableOpacity style={[styles.fab, { bottom: (cartCount ? 90 : 24) + insets.bottom }]} onPress={() => setSheet(true)} activeOpacity={0.9} accessibilityLabel="All categories">
+                <TouchableOpacity style={[styles.fab, { bottom: (barCount ? 90 : 24) + insets.bottom }]} onPress={() => setSheet(true)} activeOpacity={0.9} accessibilityLabel="All categories">
                     <Ionicons name="grid-outline" size={18} color={p.onStrong} />
                     <Text style={styles.fabText}>Categories</Text>
                 </TouchableOpacity>
             )}
 
-            <CartBar bottom={12 + insets.bottom} />
+            {exporting ? <ExportBar bottom={12 + insets.bottom} /> : <CartBar bottom={12 + insets.bottom} />}
 
             <Modal visible={sheet} transparent animationType="slide" onRequestClose={() => setSheet(false)}>
                 <Pressable style={styles.backdrop} onPress={() => setSheet(false)} />
@@ -267,13 +274,46 @@ function ShopCategory({ snap, main, sel }: { snap: Catalog; main: Category; sel?
     );
 }
 
-function ProductTile({ item }: { item: MenuItem }) {
+/** Export category: how it works, above the products. */
+function ExportIntro() {
+    const styles = useThemedStyles(makeStyles);
+    return (
+        <View style={styles.exIntro}>
+            <Text style={styles.exTitle}>Nigerian foodstuff, shipped abroad</Text>
+            <Text style={styles.exText}>Pick products and pack sizes, send your list, and we reply with a full quote including shipping. Nothing is paid now.</Text>
+            <View style={styles.exSteps}>
+                {["Pick products & packs", "Send your list", "Get your quote"].map((t, i) => (
+                    <View key={t} style={styles.exStep}><Text style={styles.exStepText}>{i + 1} · {t}</Text></View>
+                ))}
+            </View>
+        </View>
+    );
+}
+
+/** Export category: the list so far, at the bottom (like the cart bar). */
+function ExportBar({ bottom }: { bottom: number }) {
+    const styles = useThemedStyles(makeStyles);
+    const count = useExportStore((s) => exportCount(s.items));
+    if (!count) return null;
+    return (
+        <TouchableOpacity style={[styles.exBar, { bottom }]} onPress={() => router.push("/export-list")} activeOpacity={0.9}
+            accessibilityRole="button" accessibilityLabel={`Export list, ${count} items. Review and request a quote`}>
+            <View style={{ flex: 1 }}>
+                <Text style={styles.exBarTitle}>Export list · {count} item{count === 1 ? "" : "s"}</Text>
+                <Text style={styles.exBarSub}>Review and request a quote</Text>
+            </View>
+            <View style={styles.exBarArrow}><Ionicons name="arrow-forward" size={18} color={ORANGE} /></View>
+        </TouchableOpacity>
+    );
+}
+
+function ProductTile({ item, exporting }: { item: MenuItem; exporting?: boolean }) {
     const styles = useThemedStyles(makeStyles);
     const soldOut = item.is_available === false;
     const ask = priceOnRequest(item);
     const price = ask ? "Price on request" : formatNaira(item.price);
     return (
-        <ScalePress wrapStyle={styles.tileWrap} style={styles.tile} onPress={() => router.push({ pathname: "/menu/[id]", params: { id: item.id } })} accessibilityLabel={`${item.name}, ${price}${soldOut ? ", sold out" : ""}`}>
+        <ScalePress wrapStyle={styles.tileWrap} style={styles.tile} onPress={() => router.push({ pathname: "/menu/[id]", params: exporting ? { id: item.id, export: "1" } : { id: item.id } })} accessibilityLabel={`${item.name}, ${price}${soldOut ? ", sold out" : ""}`}>
             <View style={[styles.tileImg, soldOut && { opacity: 0.45 }]}>
                 <ProductImage imageUrl={item.image_url} resizeMode="cover" />
                 {item.rating ? (
@@ -286,7 +326,7 @@ function ProductTile({ item }: { item: MenuItem }) {
             <Text style={styles.tileName} numberOfLines={2}>{item.name}</Text>
             <View style={styles.tileFoot}>
                 <Text style={[styles.tilePrice, (ask || soldOut) && styles.tileAsk]} numberOfLines={1}>{soldOut ? "Sold out" : price}</Text>
-                {!soldOut && <QuickAdd item={item} size={36} />}
+                {!soldOut && !exporting && <QuickAdd item={item} size={36} />}
             </View>
         </ScalePress>
     );
@@ -419,6 +459,20 @@ const makeStyles = (p: Palette) => StyleSheet.create({
         paddingHorizontal: 18, paddingVertical: 13, shadowColor: "#000", shadowOpacity: 0.22, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 6,
     },
     fabText: { fontFamily: F.bold, fontSize: 15, color: p.onStrong },
+
+    exIntro: { borderRadius: 22, backgroundColor: p.dark ? "#12324D" : "#0F3B5F", padding: 16, gap: 8, marginBottom: 16 },
+    exTitle: { fontFamily: F.h, fontSize: 19, color: "#fff" },
+    exText: { fontFamily: F.semi, fontSize: 13.5, lineHeight: 19, color: "#D6E9F8" },
+    exSteps: { flexDirection: "row", gap: 6, marginTop: 4 },
+    exStep: { flex: 1, borderRadius: 12, backgroundColor: "rgba(255,255,255,0.12)", padding: 8 },
+    exStepText: { fontFamily: F.bold, fontSize: 11.5, lineHeight: 15, color: "#fff" },
+    exBar: {
+        position: "absolute", left: 16, right: 16, height: 60, borderRadius: 30, backgroundColor: ORANGE, flexDirection: "row", alignItems: "center", gap: 12,
+        paddingLeft: 22, paddingRight: 8, shadowColor: ORANGE, shadowOpacity: 0.35, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, elevation: 6,
+    },
+    exBarTitle: { fontFamily: F.bold, fontSize: 16, color: "#fff" },
+    exBarSub: { fontFamily: F.semi, fontSize: 12, color: "rgba(255,255,255,0.9)" },
+    exBarArrow: { width: 44, height: 44, borderRadius: 22, backgroundColor: "#fff", alignItems: "center", justifyContent: "center" },
 
     backdrop: { flex: 1, backgroundColor: "rgba(10,12,24,0.45)" },
     sheet: { backgroundColor: p.card, borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: 20, paddingTop: 10 },
