@@ -305,6 +305,8 @@ export interface CartStore {
     deleteSavedCart: (id: string) => void;
     addItem: (item: Omit<CartItemType, "quantity">, quantity?: number) => void;
     removeItem: (id: string, customizations: CartCustomization[]) => void;
+    /** Edited from the cart: the line at `index` becomes this (merged if an identical line exists). */
+    replaceItem: (index: number, item: Omit<CartItemType, "quantity">, quantity: number) => void;
     increaseQty: (id: string, customizations: CartCustomization[]) => void;
     decreaseQty: (id: string, customizations: CartCustomization[]) => void;
     clearCart: () => void;

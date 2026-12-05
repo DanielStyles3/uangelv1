@@ -2,6 +2,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import Animated, { FadeInDown, FadeOutLeft, LinearTransition } from "react-native-reanimated";
+import { router } from "expo-router";
 
 import { useCartStore } from "@/store/cart.store";
 import { CartItemType } from "@/type";
@@ -20,6 +21,8 @@ const CartItem = ({ item, index = 0 }: { item: CartItemType; index?: number }) =
 
     const unitPrice = item.price + customizations.reduce((sum, c) => sum + c.price, 0);
     const lineTotal = unitPrice * item.quantity;
+    // Tap the photo, the name or Edit: the product page opens with this line's choices filled in.
+    const edit = () => { tap(); router.push({ pathname: "/menu/[id]", params: { id: item.id, edit: String(index) } }); };
 
     return (
         <Animated.View
@@ -28,13 +31,13 @@ const CartItem = ({ item, index = 0 }: { item: CartItemType; index?: number }) =
             layout={LinearTransition.springify().damping(18)}
             style={styles.card}
         >
-            <View style={styles.photo}>
+            <Pressable style={styles.photo} onPress={edit} accessibilityRole="button" accessibilityLabel={`Edit ${item.name}`}>
                 <ProductImage imageUrl={item.image_url} className="size-full" resizeMode="cover" />
-            </View>
+            </Pressable>
 
             <View style={styles.body}>
                 <View style={styles.topRow}>
-                    <Text style={styles.name} numberOfLines={2}>{item.name}</Text>
+                    <Text style={styles.name} numberOfLines={2} onPress={edit}>{item.name}</Text>
                     <Pressable
                         hitSlop={10}
                         onPress={() => { tap(); removeItem(item.id, customizations); }}
@@ -49,7 +52,13 @@ const CartItem = ({ item, index = 0 }: { item: CartItemType; index?: number }) =
                 {customizations.length > 0 && (
                     <Text style={styles.addons} numberOfLines={2}>+ {customizations.map(extraLabel).join(", ")}</Text>
                 )}
-                <Text style={styles.unit}>{formatNaira(unitPrice)} each</Text>
+                <View style={styles.unitRow}>
+                    <Text style={styles.unit}>{formatNaira(unitPrice)} each</Text>
+                    <Pressable onPress={edit} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Edit ${item.name}`} style={styles.editBtn}>
+                        <Ionicons name="create-outline" size={13} color={p.orangeText} />
+                        <Text style={styles.editText}>Edit</Text>
+                    </Pressable>
+                </View>
 
                 <View style={styles.bottomRow}>
                     <View style={styles.stepper}>
@@ -101,7 +110,10 @@ const makeStyles = (p: Palette) => {
         name: { flex: 1, fontFamily: F.hBold, fontSize: 16, color: p.text, lineHeight: 19 },
         remove: { width: 26, height: 26, borderRadius: 13, backgroundColor: p.dark ? p.field : "#F3F3F6", alignItems: "center", justifyContent: "center" },
         addons: { fontFamily: "Quicksand-Medium", fontSize: 12, color: grey, marginTop: 2 },
-        unit: { fontFamily: "Quicksand-Medium", fontSize: 12, color: grey, marginTop: 2 },
+        unit: { fontFamily: "Quicksand-Medium", fontSize: 12, color: grey },
+        unitRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 2 },
+        editBtn: { flexDirection: "row", alignItems: "center", gap: 3, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: p.orangeSoft },
+        editText: { fontFamily: F.bold, fontSize: 12, color: p.orangeText },
         bottomRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 8 },
         // Ink stepper on light; on dark a raised field so the orange + still stands out.
         stepper: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: p.dark ? p.field : p.strong, borderRadius: 14, padding: 3 },

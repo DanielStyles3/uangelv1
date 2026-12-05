@@ -129,6 +129,23 @@ export const answersToCart = (groups: OptionGroup[], a: OptionAnswers): CartCust
         return text ? [{ id: g.id, name: `${g.name}: "${text}"`, price: 0, type: 'text', text }] : [];
     });
 
+/** The reverse of answersToCart: a cart line's choices back into answers (editing from the cart). */
+export const cartToAnswers = (groups: OptionGroup[], lines: CartCustomization[]): OptionAnswers => {
+    const a: OptionAnswers = { picks: {}, texts: {}, multi: {}, counts: {} };
+    for (const line of lines) {
+        if (line.type === 'option' || line.type === 'optqty') {
+            const g = groups.find((x) => x.option_values?.some((v) => v.id === line.id));
+            if (!g) continue;
+            if (g.kind === 'single') a.picks[g.id] = line.id;
+            else if (g.kind === 'multi') (a.multi![g.id] ??= []).push(line.id);
+            else if (g.kind === 'qty') a.counts![line.id] = line.qty ?? 1;
+        } else if (line.text != null && groups.some((g) => g.id === line.id)) {
+            a.texts[line.id] = line.text;
+        }
+    }
+    return a;
+};
+
 /**
  * Numbered step header. The title wraps to as many lines as it needs; the Required / Optional
  * badge (and the chosen value, if given) sit on their own line under it so they never squeeze it.

@@ -66,6 +66,21 @@ export const useCartStore = create<CartStore>()(persist((set, get) => ({
         }
     },
 
+    replaceItem: (index, item, quantity) => {
+        const customizations = item.customizations ?? [];
+        const rest = get().items.filter((_, i) => i !== index);
+        const same = rest.findIndex((i) => i.id === item.id && areCustomizationsEqual(i.customizations ?? [], customizations));
+        if (same >= 0) {
+            // Now identical to another line: one line with both quantities.
+            set({ items: rest.map((i, k) => (k === same ? { ...i, quantity: i.quantity + quantity } : i)) });
+        } else {
+            // Keep the line where it was in the list.
+            const next = [...rest];
+            next.splice(Math.min(index, next.length), 0, { ...item, quantity, customizations });
+            set({ items: next });
+        }
+    },
+
     removeItem: (id, customizations = []) => {
         set({
             items: get().items.filter(

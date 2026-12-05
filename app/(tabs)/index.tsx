@@ -314,6 +314,18 @@ function Home() {
                 </View>
               </Animated.View>
             )}
+
+            {/* Bulk & export orders: large quantities or shipping abroad, priced by quote */}
+            <Animated.View entering={riseIn(2)}>
+              <ScalePress style={styles.bulk} onPress={() => router.push('/bulk-order')}>
+                <View style={styles.bulkIcon}><Ionicons name="cube-outline" size={22} color={p.orangeText} /></View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.bulkTitle}>Bulk & export orders</Text>
+                  <Text style={styles.bulkBody}>Cartons of drinks, bags of foodstuff, small chops for events or goods shipped abroad. Get a quote.</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={p.faint} />
+              </ScalePress>
+            </Animated.View>
           </>
         )}
       </ScrollView>
@@ -473,5 +485,9 @@ const makeStyles = (p: Palette) => StyleSheet.create({
     borderRadius: 999, paddingHorizontal: 16, paddingVertical: 12, maxWidth: '100%',
   },
   servicesBtnMain: { backgroundColor: ORANGE },
+  bulk: { marginTop: 16, flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: 24, backgroundColor: p.card, borderWidth: 1, borderColor: p.line },
+  bulkIcon: { width: 46, height: 46, borderRadius: 16, backgroundColor: p.orangeSoft, alignItems: 'center', justifyContent: 'center' },
+  bulkTitle: { fontFamily: F.hBold, fontSize: 16, color: p.text },
+  bulkBody: { fontFamily: F.medium, fontSize: 12.5, lineHeight: 17, color: p.muted, marginTop: 2 },
   servicesBtnText: { fontFamily: F.bold, fontSize: 14, color: p.dark ? p.text : INK, flexShrink: 1 },
 });

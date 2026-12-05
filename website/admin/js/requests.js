@@ -33,6 +33,9 @@
     var today = new Date(A.lagosDateKey(new Date()) + 'T12:00:00+01:00');
     return Math.round((d.getTime() - today.getTime()) / DAY);
   }
+  // Bulk & export orders (from the app) keep the quantity in guest_count and have no budget.
+  function isBulk(r) { return r.service === 'Bulk & Export'; }
+  function countText(r) { return isBulk(r) ? 'Qty ' + A.formatNumber(r.guest_count) : A.formatNumber(r.guest_count) + ' guests'; }
   function whenText(n) { return n == null ? '' : n < 0 ? Math.abs(n) + ' day' + (n === -1 ? '' : 's') + ' ago' : n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : 'In ' + n + ' days'; }
   function hoursSince(iso) { return (Date.now() - new Date(iso).getTime()) / 3600000; }
   function sentText(iso) { var h = hoursSince(iso); return h < 1 ? Math.max(1, Math.round(h * 60)) + ' min ago' : h < 48 ? Math.round(h) + 'h ago' : Math.round(h / 24) + ' days ago'; }
@@ -117,7 +120,7 @@
       var p = dateParts(r), n = daysUntil(r);
       return '<button type="button" class="rq-day' + (n <= 7 ? ' soon' : '') + '" data-open="' + esc(r.id) + '">' +
         '<span class="rq-date"><small>' + esc(p.mon.toUpperCase()) + '</small><b>' + p.day + '</b></span>' +
-        '<span class="rq-day-info"><b>' + esc(r.event_type) + '</b><small>' + esc(r.full_name) + ' · ' + A.formatNumber(r.guest_count) + ' guests</small>' +
+        '<span class="rq-day-info"><b>' + esc(r.event_type) + '</b><small>' + esc(r.full_name) + ' · ' + countText(r) + '</small>' +
         '<span class="rq-count' + (n <= 7 ? ' soon' : '') + '">' + esc(whenText(n)) + '</span></span></button>';
     }).join('');
   }
@@ -153,7 +156,7 @@
       if (!cancelled && month !== last) { html += '<div class="rq-month">' + esc(month.toUpperCase()) + '</div>'; last = month; }
       html += '<button type="button" class="rq-row" data-open="' + esc(r.id) + '">' +
         '<span class="rq-date' + (n != null && n < 0 ? ' past' : n != null && n <= 7 ? ' soon' : '') + '"><small>' + esc(p ? p.wd.toUpperCase() : '') + '</small><b>' + (p ? p.day : '?') + '</b></span>' +
-        '<span class="rq-row-main"><b>' + esc(r.event_type) + ' · ' + esc(r.full_name) + '</b><small>' + A.formatNumber(r.guest_count) + ' guests · ' + esc([r.city, r.state].filter(Boolean).join(', ')) + esc(untilText(r)) + (n != null ? ' · ' + esc(whenText(n)) : '') + '</small></span>' +
+        '<span class="rq-row-main"><b>' + esc(r.event_type) + ' · ' + esc(r.full_name) + '</b><small>' + countText(r) + ' · ' + esc([r.city, r.state].filter(Boolean).join(', ')) + esc(untilText(r)) + (n != null ? ' · ' + esc(whenText(n)) : '') + '</small></span>' +
         '<span class="rq-row-r">' + stagePill(r.status) + '<b>' + esc(A.formatNaira(value(r))) + '</b></span></button>';
     });
     box.innerHTML = '<div class="card flush rq-cal">' + html + '</div>';
@@ -166,7 +169,7 @@
     return '<article class="rq-card' + (late ? ' late' : '') + '" tabindex="0" data-open="' + esc(r.id) + '" aria-label="' + esc(r.event_type + ', ' + r.full_name) + '">' +
       '<div class="rq-top"><span class="rq-svc ' + (shortService(r) === 'Catering' ? 'cat' : 'ev') + '">' + shortService(r) + '</span><span class="rq-age">' + esc(right) + '</span></div>' +
       '<div><div class="rq-t">' + esc(r.event_type) + '</div><div class="rq-who">' + esc(r.full_name) + (r.city ? ' · ' + esc(r.city) : '') + '</div></div>' +
-      '<div class="rq-facts">' + (p ? '<span>📅 ' + esc(p.wd + ' ' + p.day + ' ' + p.mon) + esc(untilText(r)) + (r.event_time ? ', ' + esc(r.event_time.toLowerCase()) : '') + '</span>' : '') + '<span>👥 ' + A.formatNumber(r.guest_count) + ' guests</span>' +
+      '<div class="rq-facts">' + (p ? '<span>📅 ' + esc(p.wd + ' ' + p.day + ' ' + p.mon) + esc(untilText(r)) + (r.event_time ? ', ' + esc(r.event_time.toLowerCase()) : '') + '</span>' : '') + '<span>👥 ' + countText(r) + '</span>' +
         (n != null && n >= 0 && n <= 14 && isOpen(r) ? '<span class="rq-count soon">' + esc(whenText(n)) + '</span>' : '') + '</div>' +
       '<div class="rq-bot"><span class="rq-money">' + esc(A.formatNaira(value(r))) + '<small>' + (r.quote_amount != null ? 'Quoted' : 'Their budget') + '</small></span>' +
         (st && st.next ? '<button type="button" class="ob-next' + (st.next === 'completed' ? ' green' : '') + '" data-advance="' + esc(r.id) + '">' + esc(st.nextLabel) + ' →</button>' : '<span class="ob-chip done">Done</span>') +
@@ -204,7 +207,7 @@
       var quote = r.quote_amount != null ? A.formatNaira(r.quote_amount) : '';
       return [
         ['Thanks, we’ll call you', 'Hello ' + firstName(r) + ', this is U Angel Foods. Thank you for your ' + String(r.event_type || 'event').toLowerCase() + ' request for ' + when + '. We’ll call you shortly to go through the details.'],
-        ['Here’s your quote', 'Hello ' + firstName(r) + ', here is your quote from U Angel Foods for ' + A.formatNumber(r.guest_count) + ' guests on ' + when + (quote ? ': ' + quote : '') + '. Let us know if you have any questions.'],
+        ['Here’s your quote', 'Hello ' + firstName(r) + ', here is your quote from U Angel Foods for ' + (isBulk(r) ? r.event_type.replace(/^\w+ order: /, '') + ', needed by ' : A.formatNumber(r.guest_count) + ' guests on ') + when + (quote ? ': ' + quote : '') + '. Let us know if you have any questions.'],
         ['See you on the day', 'Hello ' + firstName(r) + ', we’re all set for ' + when + '. Our team will arrive in good time. See you then!']
       ];
     }
@@ -233,11 +236,11 @@
           (Array.isArray(r.answers) ? r.answers.map(function (a) {
             return a && a.answer ? '<dt>' + esc(a.question) + '</dt><dd><b>' + esc(a.answer) + '</b></dd>' : '';
           }).join('') : '') +
-          '<dt>' + (r.end_date || (r.event_dates && r.event_dates.length > 1) ? 'Dates' : 'Event date') + '</dt><dd>' + (p ? esc(p.wd + ', ' + p.day + ' ' + p.mon + ' ' + p.year) + esc(untilText(r)) + (n != null ? ' · <b>' + esc(whenText(n)) + '</b>' : '') : '—') + '</dd>' +
+          '<dt>' + (isBulk(r) ? 'Needed by' : r.end_date || (r.event_dates && r.event_dates.length > 1) ? 'Dates' : 'Event date') + '</dt><dd>' + (p ? esc(p.wd + ', ' + p.day + ' ' + p.mon + ' ' + p.year) + esc(untilText(r)) + (n != null ? ' · <b>' + esc(whenText(n)) + '</b>' : '') : '—') + '</dd>' +
           (r.event_time ? '<dt>Time of day</dt><dd>' + esc(r.event_time) + '</dd>' : '') +
-          '<dt>Guests</dt><dd>' + A.formatNumber(r.guest_count) + '</dd>' +
+          (isBulk(r) ? '' : '<dt>Guests</dt><dd>' + A.formatNumber(r.guest_count) + '</dd>') +
           (r.needs && r.needs.length ? '<dt>They need</dt><dd>' + esc(r.needs.join(', ')) + '</dd>' : '') +
-          '<dt>Their budget</dt><dd>' + esc(A.formatNaira(r.budget)) + (perGuest ? ' <span class="cg-help">(' + esc(A.formatNaira(Math.round(perGuest))) + ' per guest)</span>' : '') + '</dd>' +
+          (isBulk(r) ? '' : '<dt>Their budget</dt><dd>' + esc(A.formatNaira(r.budget)) + (perGuest ? ' <span class="cg-help">(' + esc(A.formatNaira(Math.round(perGuest))) + ' per guest)</span>' : '') + '</dd>') +
           '<dt>Venue</dt><dd>' + esc(addr || '—') + (r.venue_type ? ' · ' + esc(r.venue_type.toLowerCase()) : '') + '</dd>' +
           (r.details ? '<dt>Their notes</dt><dd>' + esc(r.details) + '</dd>' : '') +
         '</dl>' +

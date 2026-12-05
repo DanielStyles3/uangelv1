@@ -13,7 +13,7 @@ import useFetch from "@/lib/useFetch";
 import { cachedCategory, cachedOptions, cachedProduct } from "@/lib/productCache";
 import { priceOnRequest, snapCategory, snapMenu, snapOptions, snapPath, snapProduct } from "@/lib/catalog";
 import { getCategory, getMenu, getMenuItem, getMenuItemCustomizations, getProductOptions } from "@/lib/api";
-import ProductOptions, { answerableGroups, answersToCart, missingRequired, OptionAnswers, StepHeader } from "@/components/ProductOptions";
+import ProductOptions, { answerableGroups, answersToCart, cartToAnswers, missingRequired, OptionAnswers, StepHeader } from "@/components/ProductOptions";
 import { useCartStore } from "@/store/cart.store";
 import { deliveryFeeForCategory, supportWhatsApp } from "@/constants";
 import { getAppConfig } from "@/lib/appConfig";
@@ -157,11 +157,15 @@ export default function ProductPage() {
 }
 
 function ProductDetails() {
-    const { id } = useLocalSearchParams<{ id: string }>();
+    // `edit` = the cart line being changed (opened by tapping it in the cart).
+    const { id, edit } = useLocalSearchParams<{ id: string; edit?: string }>();
     const insets = useSafeAreaInsets();
     const p = useTheme();
     const styles = useThemedStyles(makeStyles);
-    const { addItem, getTotalItems, getTotalPrice } = useCartStore();
+    const { addItem, replaceItem, getTotalItems, getTotalPrice } = useCartStore();
+    const editIndex = edit != null && edit !== '' ? Number(edit) : -1;
+    const editing = useCartStore((s) => (editIndex >= 0 && s.items[editIndex]?.id === id ? s.items[editIndex] : undefined));
+    const [editLine] = useState(editing);   // the line as it was when the page opened
 
     // Open instantly with the copy from the list the customer tapped; the fresh copy replaces it when it arrives.
     const { data: fetchedItem, loading } = useFetch({ fn: getMenuItem, params: { id }, key: "shop:product" });
@@ -209,6 +213,18 @@ function ProductDetails() {
     const btnStyle = useAnimatedStyle(() => ({ transform: [{ scale: btnScale.value }] }));
 
     const addons = useMemo(() => customizations ?? [], [customizations]);
+
+    // Editing from the cart: fill in the choices and quantity the customer had, once they're loaded.
+    const prefilled = useRef(false);
+    useEffect(() => {
+        const line = editLine;
+        if (!line || prefilled.current || optionGroups == null || customizations == null) return;
+        prefilled.current = true;
+        const lines = line.customizations ?? [];
+        setAnswers(cartToAnswers(answerableGroups(optionGroups), lines));
+        setAddonQty(Object.fromEntries(lines.filter((c) => c.type === 'topping' || c.type === 'side').map((c) => [c.id, c.qty ?? 1])));
+        setQuantity(line.quantity);
+    }, [editLine, optionGroups, customizations]);
     // The chosen add-ons as cart lines: price = price × how many.
     const selected = useMemo((): CartCustomization[] => addons.flatMap((c) => {
         const n = addonQty[c.id] ?? 0;
@@ -314,10 +330,10 @@ function ProductDetails() {
 
     const buttonLabel = soldOut ? "Sold out right now"
         : missing.length ? missingLabel(missing[0])
-        : `Add to cart · ${formatNaira(total)}`;
+        : `${editLine ? "Update item" : "Add to cart"} · ${formatNaira(total)}`;
     const buttonA11y = soldOut ? buttonLabel
         : missing.length ? `Choose ${missing[0]} to continue${missing.length > 1 ? `, ${missing.length - 1} more required` : ""}`
-        : `Add ${quantity} to cart, ${formatNaira(total)}`;
+        : editLine ? `Update this cart item: ${quantity}, ${formatNaira(total)}` : `Add ${quantity} to cart, ${formatNaira(total)}`;
 
     const scrollToOptions = () => {
         scrollRef.current?.scrollTo({ y: Math.max(0, HERO_H - 32 + optionsY - 90), animated: true });
@@ -348,6 +364,12 @@ function ProductDetails() {
             return scrollToOptions();
         }
         const cartCustomizations: CartCustomization[] = [...optionLines, ...selected];
+        if (editLine) {
+            // Editing from the cart: that line becomes this, then back to the cart.
+            replaceItem(editIndex, { id: item.id, name: item.name, price: Number(item.price), image_url: item.image_url, emoji: item.emoji, customizations: cartCustomizations }, quantity);
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+            return router.canGoBack() ? router.back() : router.replace('/bag');
+        }
         addItem({ id: item.id, name: item.name, price: Number(item.price), image_url: item.image_url, emoji: item.emoji, customizations: cartCustomizations }, quantity);
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
         btnScale.set(withSequence(withSpring(0.94, { damping: 10, stiffness: 400 }), withSpring(1, { damping: 8 })));
@@ -521,6 +543,16 @@ function ProductDetails() {
                                 </Animated.View>
                             )}
                         </View>
+                    )}
+
+                    {/* Large quantities or export: a quote instead of the cart */}
+                    {!enquiry && !editLine && (
+                        <TouchableOpacity style={styles.bulkLink} onPress={() => router.push({ pathname: "/bulk-order", params: { productId: item.id } })}
+                            accessibilityRole="button" accessibilityLabel={`Buying ${item.name} in bulk or for export? Get a quote`}>
+                            <Ionicons name="cube-outline" size={18} color={p.orangeText} />
+                            <Text style={styles.bulkLinkText}>Buying in bulk or for export? <Text style={styles.bulkLinkStrong}>Get a quote</Text></Text>
+                            <Ionicons name="chevron-forward" size={16} color={p.faint} />
+                        </TouchableOpacity>
                     )}
 
                     {/* Similar items */}
@@ -699,6 +731,9 @@ const makeStyles = (p: Palette) => StyleSheet.create({
     checkOn: { backgroundColor: p.orange, borderColor: p.orange },
 
     summary: { backgroundColor: p.card, ...shadowFor(p), borderRadius: 20, padding: 14, gap: 4 },
+    bulkLink: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 18, paddingVertical: 13, paddingHorizontal: 14, borderRadius: 18, borderWidth: 1, borderColor: p.line, backgroundColor: p.field },
+    bulkLinkText: { flex: 1, fontFamily: F.medium, fontSize: 13.5, color: p.muted },
+    bulkLinkStrong: { fontFamily: F.bold, color: p.orangeText },
     summaryLabel: { fontFamily: "Quicksand-Bold", fontSize: 11.5, letterSpacing: 0.8, color: p.muted, marginBottom: 2 },
     summaryLine: { fontFamily: "Quicksand-Bold", fontSize: 13.5, color: p.text },
 
