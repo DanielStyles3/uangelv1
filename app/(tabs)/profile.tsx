@@ -12,6 +12,7 @@ import useFetch from "@/lib/useFetch";
 import {deleteAccount, getAffiliateSummary, getProfileStats} from "@/lib/api";
 import {formatNigerianPhone} from "@/lib/format";
 import ProfileInviteCard from "@/components/ProfileInviteCard";
+import {useImpactSettings} from "@/lib/growth";
 import {Palette, ThemeMode, useTheme, useThemedStyles, useThemeMode} from "@/lib/theme";
 
 import { notify } from "@/lib/notice";
@@ -102,6 +103,8 @@ const Profile = () => {
     const clearCart = () => useCartStore.setState({ items: [], savedCarts: [] });
     const { data: stats, refetch } = useFetch({ fn: getProfileStats, key: 'me:stats' });
     const [busy, setBusy] = useState<'logout' | 'delete' | null>(null);
+    // "My impact" row only when the admin has the impact page switched on.
+    const impact = useImpactSettings();
 
     const { data: affiliate, refetch: refetchAffiliate } = useFetch({ fn: loadAffiliate, key: 'me:affiliate' });
 
@@ -204,7 +207,9 @@ const Profile = () => {
 
                 <Section title="My activity">
                     <Row icon="receipt-outline" label="My orders" detail="Track, pay and view past orders" badge={stats?.orders} onPress={() => router.push('/orders')} />
-                    <Row icon="calendar-outline" label="Catering & event requests" detail="Your quote requests" badge={stats?.requests} onPress={() => router.push('/requests')} last />
+                    <Row icon="calendar-outline" label="Catering & event requests" detail="Your quote requests" badge={stats?.requests} onPress={() => router.push('/requests')} />
+                    <Row icon="repeat-outline" label="Restock baskets" detail="Items you buy again and again" onPress={() => router.push('/restock')} last={!impact} />
+                    {impact && <Row icon="heart-circle-outline" label="My impact" detail="People your orders have helped feed" onPress={() => router.push('/impact')} last />}
                 </Section>
 
                 <Section title="Account">

@@ -284,6 +284,27 @@ const OrderCard = ({ order, index }: { order: Order; index: number }) => {
                     {itemSummary(order)}
                 </Text>
 
+                {/* Send food home: who it's for, and the delivery photo once the admin adds it */}
+                {(order.is_gift || order.delivery_photo_url) ? (
+                    <View style={styles.giftRow}>
+                        {order.is_gift ? (
+                            <View style={styles.giftPill}>
+                                <Ionicons name="gift" size={12} color={p.dark ? p.orangeText : C.orange} />
+                                <Text style={styles.giftPillText} numberOfLines={1}>Gift for {order.gift_recipient_name?.trim() || "someone special"}</Text>
+                            </View>
+                        ) : null}
+                        {order.delivery_photo_url ? (
+                            <View style={[styles.giftPill, { backgroundColor: p.dark ? p.greenSoft : "#E7F5EE" }]}>
+                                <Ionicons name="camera" size={12} color={p.dark ? p.green : C.success} />
+                                <Text style={[styles.giftPillText, { color: p.dark ? p.green : C.success }]}>Delivered — photo</Text>
+                            </View>
+                        ) : null}
+                    </View>
+                ) : null}
+                {order.is_gift && order.gift_note ? (
+                    <Text style={styles.giftNote} numberOfLines={2}>“{order.gift_note}”</Text>
+                ) : null}
+
                 {order.status === "awaiting_payment" ? (
                     <PaymentNotice orderId={order.id} deliveryOnly={order.payment_method === "pay_on_delivery"} />
                 ) : active ? (
@@ -643,6 +664,10 @@ const makeStyles = (p: Palette) => {
     statusText: { fontFamily: "Quicksand-Bold", fontSize: 11 },
 
     summary: { fontFamily: "Quicksand-Medium", fontSize: 14, color: d(p.muted, "#4A4E5E") },
+    giftRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+    giftPill: { flexDirection: "row", alignItems: "center", gap: 5, maxWidth: "100%", paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, backgroundColor: d(p.orangeSoft, "#FFF1EA") },
+    giftPillText: { fontFamily: "Quicksand-Bold", fontSize: 12, color: orange, flexShrink: 1 },
+    giftNote: { fontFamily: "Quicksand-SemiBold", fontSize: 13, fontStyle: "italic", color: grey, marginTop: -4 },
 
     // Progress
     progressBox: { backgroundColor: d(p.field, C.bg), borderRadius: 14, padding: 12, gap: 8 },

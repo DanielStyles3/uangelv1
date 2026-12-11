@@ -9,6 +9,7 @@ import Animated from "react-native-reanimated";
 import CartBar from "@/components/CartBar";
 import CartButton from "@/components/CartButton";
 import CustomButton from "@/components/CustomButton";
+import {ImpactLine, RestockDueBanner, SendHomeCard} from "@/components/HomeGrowth";
 import PromoCarousel, {PromoSlide} from "@/components/PromoCarousel";
 import ProductBadges from "@/components/ProductBadges";
 import ProductImage from "@/components/ProductImage";
@@ -238,6 +239,9 @@ function Home() {
           </View>
         ) : (
           <>
+            {/* A restock basket due today / tomorrow (loads after Home has drawn) */}
+            <RestockDueBanner />
+
             {/* Promos */}
             <Animated.View entering={riseIn(2)} style={{ marginTop: 20 }}>
               <PromoCarousel slides={slides} />
@@ -292,6 +296,9 @@ function Home() {
               />
             )}
 
+            {/* Abroad? Send food home (hidden when the admin turns gifting off) */}
+            <SendHomeCard />
+
             {/* Top rated across the whole shop */}
             {topRated.length > 0 && (
               <ProductRow
@@ -311,6 +318,9 @@ function Home() {
                 onSeeAll={() => openCategory(category)}
               />
             ))}
+
+            {/* Together we've given N meals (hidden when the admin turns the impact page off) */}
+            <ImpactLine />
 
             {/* Catering & events — service categories, shown once */}
             {serviceCategories.length > 0 && (

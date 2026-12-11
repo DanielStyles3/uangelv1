@@ -159,6 +159,14 @@ export interface Order {
     phone: string;
     note: string | null;
     created_at: string;
+    /** Send food home (supabase/growth.sql): delivered to someone else; address/phone are the recipient's. */
+    is_gift?: boolean | null;
+    gift_recipient_name?: string | null;
+    gift_from_name?: string | null;
+    gift_note?: string | null;
+    gift_currency?: string | null;
+    /** Photo of the delivery at the door, added by the admin. */
+    delivery_photo_url?: string | null;
     order_items?: OrderItem[];
 }
 

@@ -20,13 +20,23 @@
     { id: 'all', label: 'All orders' },
     { id: 'fulfil', label: 'To fulfil' },
     { id: 'delivered', label: 'Delivered' },
+    { id: 'gifts', label: 'Gifts' },
     { id: 'awaiting', label: 'Unpaid checkouts' },
     { id: 'cancelled', label: 'Cancelled' }
   ];
   var RANGES = { today: 0, '7d': -6, '30d': -29 };
   var LIST_COLS = 'id, user_id, status, payment_status, payment_method, total, balance_due, balance_collected_at, city, phone, created_at, order_items(count)';
+  // "Send food home" columns (supabase/growth.sql). Until that is run, lists load without them.
+  var GIFT_COLS = ', is_gift, gift_recipient_name';
+  var giftOk = null; // null = not known yet, false = the columns aren't in the database
+  var NEED_GROWTH = 'Gift orders need supabase/growth.sql. Run it in the Supabase SQL Editor, then refresh.';
+  var CURRENCIES = { NGN: 'Naira (₦)', GBP: 'Pounds (£)', USD: 'US dollars ($)', EUR: 'Euros (€)', CAD: 'Canadian dollars (CA$)' };
+  var PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
   var S; // per-render state
+
+  function giftMissing(e) { var m = (e && (e.message || e.details || e.hint)) || String(e || ''); return /is_gift|gift_recipient_name|delivery_photo_url/.test(m); }
+  function giftPill() { return A.badge('gift', 'Gift'); }
 
   /* Pay on delivery: the delivery fee is paid on Paystack, the rider collects balance_due (the items). */
   function isPod(o) { return o && o.payment_method === 'pay_on_delivery'; }
@@ -56,8 +66,8 @@
     return '<tr class="clickable" tabindex="0" data-id="' + esc(o.id) + '">' +
       '<td class="tc-id"><span class="cell-main mono">#' + esc(A.shortId(o.id)) + '</span></td>' +
       '<td class="nowrap tc-date">' + esc(A.formatDate(o.created_at)) + '<div class="cell-sub">' + esc(A.formatTime(o.created_at)) + '</div></td>' +
-      '<td class="tc-main"><div class="cell-main">' + esc(customerName(o)) + '</div><div class="cell-sub">' +
-        esc([p && p.email !== customerName(o) ? p.email : '', o.phone, o.city].filter(Boolean).join(' \u00B7 ')) + '</div></td>' +
+      '<td class="tc-main"><div class="cell-main">' + esc(customerName(o)) + (o.is_gift ? ' ' + giftPill() : '') + '</div><div class="cell-sub">' +
+        esc([o.is_gift && o.gift_recipient_name ? 'For ' + o.gift_recipient_name : '', p && p.email !== customerName(o) ? p.email : '', o.phone, o.city].filter(Boolean).join(' \u00B7 ')) + '</div></td>' +
       '<td class="num tc-items">' + n + '<span class="tc-only"> item' + (n === 1 ? '' : 's') + '</span></td>' +
       '<td class="num strong tc-total">' + esc(A.formatNaira(o.total)) + '</td>' +
       '<td class="tc-badge">' + A.badge(o.payment_status) + (isPod(o) ? '<div style="margin-top:4px">' + podBadge(o) + '</div>' : '') + '</td>' +
@@ -95,6 +105,7 @@
       case 'awaiting': q = q.eq('status', 'awaiting_payment'); break;
       case 'delivered': q = q.eq('status', 'delivered'); break;
       case 'cancelled': q = q.eq('status', 'cancelled'); break;
+      case 'gifts': q = q.eq('is_gift', true).not('status', 'in', '(cancelled,awaiting_payment)'); break;
       default: q = q.not('status', 'in', '(cancelled,awaiting_payment)'); break;
     }
     if (S.payment) q = q.eq('payment_status', S.payment);
@@ -132,12 +143,25 @@
       A.setLoading(more, true, 'Loading\u2026');
     }
     try {
+      if (S.status === 'gifts' && giftOk === false) throw new Error(NEED_GROWTH);
       var orFilter = S.q ? await searchFilter(S.q) : null;
       if (seq !== S.seq) return;
       var from = S.rows.length;
-      var q = A.sb.from('orders').select(LIST_COLS, { count: 'exact' })
-        .order('created_at', { ascending: false }).range(from, from + PAGE - 1);
-      var res = await applyFilters(q, orFilter);
+      var query = function (cols) {
+        return applyFilters(A.sb.from('orders').select(cols, { count: 'exact' })
+          .order('created_at', { ascending: false }).range(from, from + PAGE - 1), orFilter);
+      };
+      var res = await query(giftOk === false ? LIST_COLS : LIST_COLS + GIFT_COLS);
+      if (res.error && giftOk !== false && giftMissing(res.error)) {
+        // Database without supabase/growth.sql yet: load without the gift columns, hide the Gifts chip.
+        giftOk = false;
+        var gc = S.el.querySelector('[data-status="gifts"]');
+        if (gc) gc.hidden = true;
+        if (S.status === 'gifts') throw new Error(NEED_GROWTH);
+        res = await query(LIST_COLS);
+      } else if (!res.error && giftOk === null) {
+        giftOk = true;
+      }
       if (seq !== S.seq) return;
       var rows = A.unwrap(res) || [];
       S.total = typeof res.count === 'number' ? res.count : from + rows.length;
@@ -233,10 +257,12 @@
     var next = o.status === 'awaiting_payment' ? STEPS[1] : (cur >= 0 && cur < STEPS.length - 1 ? STEPS[cur + 1] : null);
     var terminal = o.status === 'cancelled' || o.status === 'delivered';
     var name = (p && p.name) || 'Customer';
-    var phone = o.phone || (p && p.phone) || '';
+    var gift = !!o.is_gift;
+    // Gift orders: the order's phone is the recipient's, so the customer's own phone comes from the profile.
+    var phone = gift ? ((p && p.phone) || '') : (o.phone || (p && p.phone) || '');
     var email = p && p.email;
 
-    var head = '<div class="row" style="margin-bottom:14px">' + A.badge(o.status) + A.badge(o.payment_status) + podBadge(o) +
+    var head = '<div class="row" style="margin-bottom:14px">' + (gift ? giftPill() : '') + A.badge(o.status) + A.badge(o.payment_status) + podBadge(o) +
       '<span class="muted small">Placed ' + esc(A.formatDateTime(o.created_at)) + '</span></div>';
 
     var notices = '';
@@ -289,7 +315,7 @@
       '<dt>Name</dt><dd>' + esc(name) + '</dd>' +
       (email ? '<dt>Email</dt><dd><a href="mailto:' + esc(email) + '">' + esc(email) + '</a></dd>' : '') +
       (phone ? '<dt>Phone</dt><dd><a href="' + esc(A.telLink(phone)) + '">' + esc(phone) + '</a></dd>' : '') +
-      (p && p.phone && phone && p.phone !== phone ? '<dt>Profile phone</dt><dd><a href="' + esc(A.telLink(p.phone)) + '">' + esc(p.phone) + '</a></dd>' : '') +
+      (!gift && p && p.phone && phone && p.phone !== phone ? '<dt>Profile phone</dt><dd><a href="' + esc(A.telLink(p.phone)) + '">' + esc(p.phone) + '</a></dd>' : '') +
       '</dl>' +
       '<div class="contact-links">' +
         (phone ? '<a class="btn btn-ghost btn-sm" href="' + esc(A.telLink(phone)) + '">' + I.phone + 'Call</a>' : '') +
@@ -299,7 +325,17 @@
       '</div>';
 
     var address = [o.delivery_address, o.city, o.state].filter(Boolean).join(', ');
-    var delivery = '<p>' + (address ? esc(address) : '<span class="muted">No address</span>') + '</p>' +
+    var rWa = gift ? A.waLink(o.phone) : '';
+    var delivery = (gift
+        ? '<p class="small muted" style="margin:0 0 6px">Gift order: this address and phone are the <strong>recipient’s</strong>' +
+            (o.gift_recipient_name ? ' (' + esc(o.gift_recipient_name) + ')' : '') + ', not the customer’s.</p>'
+        : '') +
+      '<p>' + (address ? esc(address) : '<span class="muted">No address</span>') + '</p>' +
+      (gift && o.phone
+        ? '<dl class="kv" style="margin-top:8px"><dt>Recipient phone</dt><dd><a href="' + esc(A.telLink(o.phone)) + '">' + esc(o.phone) + '</a></dd></dl>' +
+          '<div class="contact-links"><a class="btn btn-ghost btn-sm" href="' + esc(A.telLink(o.phone)) + '">' + I.phone + 'Call recipient</a>' +
+            (rWa ? '<a class="btn btn-ghost btn-sm" href="' + esc(rWa) + '" target="_blank" rel="noopener">' + I.whatsapp + 'WhatsApp recipient</a>' : '') + '</div>'
+        : '') +
       (o.note ? '<div style="margin-top:10px"><div class="small muted strong" style="margin-bottom:4px">Customer note</div><div class="note-box" style="white-space:pre-wrap">' + esc(o.note) + '</div></div>' : '') +
       // Answers to the checkout questions set in App settings.
       (Array.isArray(o.answers) && o.answers.length ? '<div style="margin-top:10px"><div class="small muted strong" style="margin-bottom:4px">Checkout answers</div><div class="note-box">' +
@@ -332,11 +368,50 @@
             : '') +
           '</div></div>' +
         '<div class="stack" style="gap:12px">' +
-          '<div class="panel"><h3>Customer</h3>' + contact + '</div>' +
-          '<div class="panel"><h3>Delivery</h3>' + delivery + '</div>' +
+          (gift ? '<div class="panel"><h3>Gift</h3>' + giftHtml(o) + '</div>' : '') +
+          '<div class="panel"><h3>' + (gift ? 'Customer (who paid)' : 'Customer') + '</h3>' + contact + '</div>' +
+          '<div class="panel"><h3>' + (gift ? 'Delivery (recipient)' : 'Delivery') + '</h3>' + delivery + '</div>' +
+          (Object.prototype.hasOwnProperty.call(o, 'delivery_photo_url') ? '<div class="panel"><h3>Delivery photo</h3>' + photoHtml(o) + '</div>' : '') +
           '<div class="panel"><h3>Payment</h3>' + payment + '</div>' +
         '</div>' +
       '</div>';
+  }
+
+  /* Send food home: who it's for, who it's from, the message and the currency the customer saw. */
+  function giftHtml(o) {
+    var cur = o.gift_currency ? (CURRENCIES[o.gift_currency] || o.gift_currency) : '';
+    return '<div class="alert alert-info" style="margin-bottom:10px">' + I.info + '<span>Gift for <strong>' + esc(o.gift_recipient_name || 'someone') + '</strong>' +
+        (o.gift_from_name ? ', from <strong>' + esc(o.gift_from_name) + '</strong>' : '') + '. Deliver to the recipient’s address and phone below.</span></div>' +
+      '<dl class="kv">' +
+        '<dt>Gift for</dt><dd>' + esc(o.gift_recipient_name || '—') + '</dd>' +
+        '<dt>From</dt><dd>' + esc(o.gift_from_name || '—') + '</dd>' +
+        (cur ? '<dt>Shown currency</dt><dd>' + esc(cur) + (o.gift_currency !== 'NGN' ? ' <span class="muted small">(rough figure only; paid in naira)</span>' : '') + '</dd>' : '') +
+      '</dl>' +
+      (o.gift_note ? '<div style="margin-top:10px"><div class="small muted strong" style="margin-bottom:4px">Gift message</div><div class="note-box" style="white-space:pre-wrap">' + esc(o.gift_note) + '</div></div>' : '');
+  }
+
+  /* Delivery photo (orders.delivery_photo_url): the customer sees it in the app. */
+  function photoHtml(o) {
+    var url = o.delivery_photo_url;
+    var fid = 'dp-file-' + esc(o.id);
+    return (url
+        ? '<a href="' + esc(url) + '" target="_blank" rel="noopener"><img src="' + esc(url) + '" alt="Delivery photo" loading="lazy" style="width:100%;max-height:280px;object-fit:cover;border-radius:12px;display:block"></a>'
+        : '<p class="muted" style="margin:0">No photo yet. Take one at the door when the order is handed over.</p>') +
+      '<p class="small muted" style="margin:8px 0 0">The customer sees this photo in the app' + (o.is_gift ? ', so they know their gift arrived.' : '.') + '</p>' +
+      '<div class="row" style="margin-top:10px">' +
+        '<label class="btn btn-ghost btn-sm" for="' + fid + '" tabindex="0" role="button" data-photo-pick>' + I.upload + (url ? 'Replace photo' : 'Upload photo') + '</label>' +
+        '<input type="file" id="' + fid + '" class="cg-file" accept="image/jpeg,image/png,image/webp" data-photo-file>' +
+        (url ? '<button type="button" class="btn btn-ghost btn-sm" data-photo-remove style="color:var(--red)">' + I.trash + 'Remove</button>' : '') +
+        '<span class="small muted" data-photo-status role="status"></span>' +
+      '</div>';
+  }
+
+  async function savePhoto(order, url) {
+    var res = await A.sb.from('orders').update({ delivery_photo_url: url }).eq('id', order.id).select('id, delivery_photo_url');
+    var data = A.unwrap(res);
+    if (!data || !data.length) throw new Error('The order wasn’t updated. You may not have permission, or it no longer exists.');
+    order.delivery_photo_url = data[0].delivery_photo_url;
+    return order;
   }
 
   async function setStatus(order, status) {
@@ -426,6 +501,52 @@
     });
     var co = body.querySelector('[data-customer-orders]');
     if (co) co.addEventListener('click', function () { m.close(); A.navigate('orders', { customer: order.user_id }); });
+
+    // Delivery photo: upload / replace / remove.
+    var pf = body.querySelector('[data-photo-file]');
+    var pick = body.querySelector('[data-photo-pick]');
+    var prm = body.querySelector('[data-photo-remove]');
+    var pst = body.querySelector('[data-photo-status]');
+    var photoBusy = false;
+    function photoDone(msg) {
+      A.toast(msg, 'success');
+      if (typeof m.onChanged === 'function') m.onChanged(order);
+      if (m.isOpen()) { body.innerHTML = detailHtml(order, profile); bindDetail(m, order, profile); }
+    }
+    function photoFail(e) {
+      photoBusy = false;
+      if (pst) pst.textContent = '';
+      if (prm) prm.disabled = false;
+      A.toast(giftMissing(e) ? 'Delivery photos need supabase/growth.sql. Run it in the Supabase SQL Editor, then refresh.' : A.errMessage(e), 'error');
+    }
+    if (pick && pf) pick.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pf.click(); } });
+    if (pf) pf.addEventListener('change', async function () {
+      var file = pf.files && pf.files[0];
+      pf.value = '';
+      if (!file || photoBusy) return;
+      if (PHOTO_TYPES.indexOf(String(file.type).toLowerCase()) === -1) { A.toast('Please choose a JPEG, PNG or WebP image.', 'error'); return; }
+      photoBusy = true;
+      if (prm) prm.disabled = true;
+      if (pst) pst.textContent = 'Uploading…';
+      try {
+        var replacing = !!order.delivery_photo_url;
+        var url = await A.uploadImage(file, 'deliveries');
+        await savePhoto(order, url);
+        photoDone(replacing ? 'Delivery photo replaced. The customer sees the new one in the app.' : 'Delivery photo added. The customer can see it in the app.');
+      } catch (e) { photoFail(e); }
+    });
+    if (prm) prm.addEventListener('click', async function () {
+      if (photoBusy) return;
+      if (!await A.confirm('Remove the delivery photo from order #' + A.shortId(order.id) + '? The customer will no longer see it in the app.',
+        { danger: true, title: 'Remove delivery photo?', confirmLabel: 'Remove photo' })) return;
+      photoBusy = true;
+      prm.disabled = true;
+      if (pst) pst.textContent = 'Removing…';
+      try {
+        await savePhoto(order, null);
+        photoDone('Delivery photo removed.');
+      } catch (e) { photoFail(e); }
+    });
   }
 
   /** Opens the order detail window. onChanged(order) runs after a status change (board refresh). */
@@ -460,7 +581,8 @@
   // ---------------------------------------------------------------------------
   function chipsHtml() {
     return STATUS_CHIPS.map(function (c) {
-      return '<button type="button" class="chip" data-status="' + c.id + '" aria-pressed="' + (S.status === c.id) + '">' + esc(c.label) + '</button>';
+      return '<button type="button" class="chip" data-status="' + c.id + '" aria-pressed="' + (S.status === c.id) + '"' +
+        (c.id === 'gifts' && giftOk === false && S.status !== 'gifts' ? ' hidden' : '') + '>' + esc(c.label) + '</button>';
     }).join('');
   }
 
@@ -522,11 +644,20 @@
       try {
         var cols = 'id, user_id, status, payment_status, payment_method, total, balance_due, balance_collected_at, city, delivery_address, phone, created_at, paid_at, order_items(name, quantity)';
         var since48 = new Date(Date.now() - 2 * 86400000).toISOString();
-        var res = await Promise.all([
-          A.sb.from('orders').select(cols).in('status', ['pending', 'confirmed', 'preparing', 'on_the_way']).order('created_at', { ascending: true }).limit(500),
-          A.sb.from('orders').select(cols).eq('status', 'awaiting_payment').gte('created_at', since48).order('created_at', { ascending: false }).limit(100),
-          A.sb.from('orders').select(cols).eq('status', 'delivered').gte('created_at', A.startOfLagosDay(-1).toISOString()).order('created_at', { ascending: false }).limit(200)
-        ]);
+        var fetchAll = function (c) {
+          return Promise.all([
+            A.sb.from('orders').select(c).in('status', ['pending', 'confirmed', 'preparing', 'on_the_way']).order('created_at', { ascending: true }).limit(500),
+            A.sb.from('orders').select(c).eq('status', 'awaiting_payment').gte('created_at', since48).order('created_at', { ascending: false }).limit(100),
+            A.sb.from('orders').select(c).eq('status', 'delivered').gte('created_at', A.startOfLagosDay(-1).toISOString()).order('created_at', { ascending: false }).limit(200)
+          ]);
+        };
+        var res = await fetchAll(giftOk === false ? cols : cols + GIFT_COLS);
+        if (giftOk !== false && res.some(function (r) { return r.error && giftMissing(r.error); })) {
+          giftOk = false; // no supabase/growth.sql yet: the board works without gift details
+          res = await fetchAll(cols);
+        } else if (giftOk === null && !res.some(function (r) { return r.error; })) {
+          giftOk = true;
+        }
         if (seq !== B.seq) return;
         var delivered = (A.unwrap(res[2]) || []).slice(0, 60);
         B.rows = (A.unwrap(res[0]) || []).concat(A.unwrap(res[1]) || [], delivered);
@@ -550,7 +681,7 @@
     function matches(o) {
       if (!B.q) return true;
       var p = B.profiles.get(o.user_id) || {};
-      return [A.shortId(o.id), o.id, nameOf(o), p.email, o.phone, o.city, o.delivery_address].join(' ').toLowerCase().indexOf(B.q) !== -1;
+      return [A.shortId(o.id), o.id, nameOf(o), p.email, o.phone, o.city, o.delivery_address, o.is_gift ? 'gift ' + (o.gift_recipient_name || '') : ''].join(' ').toLowerCase().indexOf(B.q) !== -1;
     }
     function card(o, col) {
       var mins = waited(o);
@@ -562,7 +693,8 @@
         : col.id === 'delivered' ? '<span class="ob-chip done">Done</span>' : '<span class="ob-chip wait">Waiting</span>';
       return '<article class="ob-card' + (late ? ' late' : '') + '" tabindex="0" data-open="' + esc(o.id) + '" aria-label="Order ' + esc(A.shortId(o.id)) + ', ' + esc(nameOf(o)) + '">' +
         '<div class="ob-top"><span class="ob-id">#' + esc(A.shortId(o.id)) + '</span><span class="ob-age">' + esc(age) + '</span></div>' +
-        '<div><div class="ob-who">' + esc(nameOf(o)) + '</div><div class="ob-where">' + esc([o.city, o.phone].filter(Boolean).join(' · ')) + '</div></div>' +
+        '<div><div class="ob-who">' + esc(nameOf(o)) + (o.is_gift ? ' ' + giftPill() : '') + '</div><div class="ob-where">' +
+          esc([o.is_gift && o.gift_recipient_name ? 'For ' + o.gift_recipient_name : '', o.city, o.phone].filter(Boolean).join(' · ')) + '</div></div>' +
         '<div class="ob-items">' + esc(itemsText(o)) + '</div>' +
         (isPod(o) ? '<div>' + podBadge(o) + '</div>' : '') +
         '<div class="ob-bot"><span><span class="ob-total">' + esc(A.formatNaira(o.total)) + '</span> <span class="ob-chip ' + (paid ? 'paid">Paid' : 'unpaid">Unpaid') + '</span></span>' + btn + '</div></article>';

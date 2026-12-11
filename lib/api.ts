@@ -32,7 +32,9 @@ const withFallbackPhoto = ({ categories, ...item }: MenuRow): MenuItem => ({
 });
 const CATEGORY_COLUMNS = '*';   // every column, so new ones (is_export…) never break older databases or newer apps
 const PROFILE_COLUMNS = 'id, name, email, avatar, phone, address, city, state, landmark, delivery_phone, created_at';
-const ORDER_COLUMNS = 'id, user_id, status, payment_method, payment_status, paystack_reference, paid_at, subtotal, delivery_fee, total, online_amount, balance_due, balance_collected_at, delivery_address, city, state, phone, note, delivery_plan, created_at';
+// Every column, so newer ones (gift details, delivery photo from supabase/growth.sql) come through
+// when they exist and nothing breaks before they're added.
+const ORDER_COLUMNS = '*';
 
 // Supabase returns { data, error }; turn errors into thrown Errors so callers can try/catch.
 function unwrap<T>({ data, error }: { data: T | null; error: { message: string } | null }): T {

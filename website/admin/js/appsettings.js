@@ -2,6 +2,7 @@
  * Everything about the customer app that used to need a developer: contact details, delivery fees
  * and Pay on delivery, the Christmas campaign, wording, form lists, extra checkout questions and
  * the Help FAQ. Stored in public.site_settings (key 'app'); the app updates live when you save.
+ * Also "Send food home" (key 'gifting') and "Impact" (key 'impact'), from supabase/growth.sql.
  * DEFAULTS must match lib/appConfig.ts in the app. */
 (function () {
   'use strict';
@@ -13,7 +14,7 @@
 
   var DEFAULT_FAQ = [
     { q: 'How do I place an order?', a: 'Browse categories on Home or search, add items to your cart, then tap Checkout and pay securely with Paystack.' },
-    { q: 'How can I pay?', a: 'Pay everything online with Paystack (card, bank transfer or USSD), or choose Pay on delivery: you pay the delivery fee online first, then pay for your items to the rider in cash or by transfer. Your order is confirmed once Paystack confirms the online payment.' },
+    { q: 'How can I pay?', a: 'Every order is paid in full online with Paystack: card, bank transfer or USSD. Your order is confirmed as soon as Paystack confirms the payment.' },
     { q: 'I closed the payment page — what now?', a: 'Nothing is lost. You go back to checkout and your cart stays exactly as it was, so you can change it and pay when you’re ready. Not ready yet? In your cart, tap "Save" and find it later in Profile → My orders → Active. If money did leave your account, we confirm the order automatically.' },
     { q: 'How much is delivery?', a: '₦2,000 per order, or ₦5,000 if your order has anything from Groceries & Essentials or The Local Market.' },
     { q: 'When will The Local Market items arrive?', a: 'The Local Market uses standard next-day delivery.' },
@@ -27,7 +28,7 @@
 
   var DEFAULTS = {
     contact: { phone: '0704 905 5555', email: 'info@uangelfoods.com', instagram: 'uangelfoods' },
-    delivery: { standardFee: 2000, marketFee: 5000, areaNote: 'We deliver to your door across Lagos.', payOnDelivery: true },
+    delivery: { standardFee: 2000, marketFee: 5000, areaNote: 'We deliver to your door across Lagos.', payOnDelivery: false },
     campaign: { goal: 10000, endsAt: '2026-12-25T23:59:00+01:00' },
     texts: {
       charityLine: 'This order helps feed someone in need. U Are An Angel.',
@@ -72,6 +73,18 @@
   ];
   var Q_KINDS = { text: 'Box to type in', single: 'Pick one', multi: 'Pick any' };
 
+  // "Send food home" and "Impact" live in their own site_settings keys (supabase/growth.sql).
+  // Defaults match the rows that file inserts. Keys we don't know about are kept when saving.
+  var GIFT_KEY = 'gifting', IMPACT_KEY = 'impact';
+  var GIFT_CURRENCIES = [['GBP', '£ British pound'], ['USD', '$ US dollar'], ['EUR', '€ Euro'], ['CAD', 'CA$ Canadian dollar']];
+  var GIFT_DEFAULTS = { enabled: true, rates: { GBP: 2000, USD: 1550, EUR: 1700, CAD: 1100 }, note: 'You pay in naira by card. Foreign cards work.' };
+  var IMPACT_DEFAULTS = { enabled: true, meals_per_order: 1, base_meals: 0, goal: 500, goal_label: 'this month', next_giveaway: null, place: '', quote: '', photos: [] };
+  var MAX_IMPACT_PHOTOS = 6;
+  var IMG_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+  function isObj(x) { return !!x && typeof x === 'object' && !Array.isArray(x); }
+  function parseNum(v) { var s = String(v == null ? '' : v).replace(/[,\s₦]/g, ''); return s === '' ? NaN : Number(s); }
+  function numStr(n) { return typeof n === 'number' && isFinite(n) ? String(n) : ''; }
+
   function clone(x) { return JSON.parse(JSON.stringify(x)); }
   function errMsg(e) { return (e && (e.message || e.error_description)) || 'Something went wrong'; }
   function merge(base, over) {
@@ -86,29 +99,132 @@
 
   async function render(el) {
     el.innerHTML =
-      '<div class="page-head"><div><h1>App settings</h1><p>Change the customer app without a developer: contacts, delivery fees, payment options, wording, forms and help. The app updates within seconds of saving.</p></div>' +
+      '<div class="page-head"><div><h1>App settings</h1><p>Change the customer app without a developer: contacts, delivery fees, payment options, Send food home, Impact, wording, forms and help. The app updates within seconds of saving.</p></div>' +
         '<div class="actions"><button type="button" class="btn btn-primary" data-save>Save changes</button></div></div>' +
       '<div data-body>' + A.skeletonBlocks(3, 'pr-sk') + '</div>';
 
-    var res = await A.sb.from('site_settings').select('value').eq('key', KEY).maybeSingle();
+    var res = await A.sb.from('site_settings').select('key, value').in('key', [KEY, GIFT_KEY, IMPACT_KEY]);
     if (!el.isConnected) return;
     var body = el.querySelector('[data-body]');
     if (res.error) { body.innerHTML = ''; body.appendChild(A.errorState(errMsg(res.error), function () { A.rerender(); })); return; }
-    var d = merge(DEFAULTS, res.data && res.data.value);
+    function stored(k) { var r = (res.data || []).find(function (x) { return x.key === k; }); return r && isObj(r.value) ? r.value : null; }
+    var d = merge(DEFAULTS, stored(KEY));
     if (!d.faq.length) d.faq = clone(DEFAULT_FAQ);
     var dirty = false;
 
-    function card(title, help, inner) {
-      return '<section class="card cg-form" style="padding:22px;margin-bottom:16px;max-width:900px"><h3 style="margin:0">' + title + '</h3>' +
+    // Send food home + Impact: the stored values (kept whole so unknown keys survive) and the editable copies.
+    var gLoaded = stored(GIFT_KEY), iLoaded = stored(IMPACT_KEY);
+    var gTouched = false, iTouched = false;
+    var gSrc = Object.assign({}, GIFT_DEFAULTS, gLoaded || {});
+    var gf = {
+      enabled: gSrc.enabled !== false,
+      rates: {},
+      note: typeof gSrc.note === 'string' ? gSrc.note : ''
+    };
+    GIFT_CURRENCIES.forEach(function (c) {
+      var r = isObj(gSrc.rates) ? Number(gSrc.rates[c[0]]) : NaN;
+      gf.rates[c[0]] = isFinite(r) && r > 0 ? r : (gLoaded ? NaN : GIFT_DEFAULTS.rates[c[0]]);
+    });
+    var iSrc = Object.assign({}, IMPACT_DEFAULTS, iLoaded || {});
+    var im = {
+      enabled: iSrc.enabled !== false,
+      meals_per_order: Number(iSrc.meals_per_order),
+      base_meals: Number(iSrc.base_meals),
+      goal: Number(iSrc.goal),
+      goal_label: typeof iSrc.goal_label === 'string' ? iSrc.goal_label : '',
+      next_giveaway: typeof iSrc.next_giveaway === 'string' && /^\d{4}-\d{2}-\d{2}/.test(iSrc.next_giveaway) ? iSrc.next_giveaway.slice(0, 10) : '',
+      place: typeof iSrc.place === 'string' ? iSrc.place : '',
+      quote: typeof iSrc.quote === 'string' ? iSrc.quote : '',
+      photos: (Array.isArray(iSrc.photos) ? iSrc.photos : []).filter(function (u) { return typeof u === 'string' && u; })
+        .slice(0, MAX_IMPACT_PHOTOS).map(function (u) { return { url: u, objUrl: null }; })
+    };
+    var stats = null, statsErr = null; // impact_stats() result
+
+    function giftValue() {
+      var rates = Object.assign({}, isObj(gLoaded && gLoaded.rates) ? gLoaded.rates : {});
+      GIFT_CURRENCIES.forEach(function (c) { rates[c[0]] = gf.rates[c[0]]; });
+      return Object.assign({}, gLoaded || {}, { enabled: gf.enabled, rates: rates, note: gf.note.trim() });
+    }
+    function impactValue() {
+      return Object.assign({}, iLoaded || {}, {
+        enabled: im.enabled, meals_per_order: im.meals_per_order, base_meals: im.base_meals, goal: im.goal,
+        goal_label: im.goal_label.trim(), next_giveaway: im.next_giveaway || null, place: im.place.trim(), quote: im.quote.trim(),
+        photos: im.photos.map(function (p) { return p.url; }).filter(Boolean)
+      });
+    }
+
+    // Live numbers from impact_stats() (uses the saved settings).
+    function statsHtml() {
+      if (statsErr) return '<p class="cg-help" style="margin:6px 0">Live numbers appear here once supabase/growth.sql has been run.</p>';
+      if (!stats) return '<p class="cg-help" style="margin:6px 0">Loading the live numbers…</p>';
+      var all = Number(stats.all_meals) || 0, month = Number(stats.month_meals) || 0, goal = Number(im.goal) || 0;
+      var pct = goal > 0 ? Math.min(100, Math.round(month / goal * 100)) : 0;
+      return '<div class="pp-avail" style="margin:6px 0;display:grid;grid-template-columns:1fr 1fr;gap:12px">' +
+        '<div><small>Meals given, all time</small><b style="font-size:22px">' + esc(A.formatNumber(all)) + '</b></div>' +
+        '<div><small>Meals this month</small><b style="font-size:22px">' + esc(A.formatNumber(month)) + '</b>' +
+          (goal > 0 ? '<small>' + pct + '% of the ' + esc(A.formatNumber(goal)) + ' goal</small>' : '') + '</div></div>' +
+        '<p class="cg-help" style="margin:0 0 6px">Counted from paid orders with the saved settings. Save to see changes reflected.</p>';
+    }
+    function loadStats() {
+      A.sb.rpc('impact_stats').then(function (r) {
+        if (r.error) { statsErr = r.error; stats = null; }
+        else { statsErr = null; stats = isObj(r.data) ? r.data : {}; }
+      }, function (e) { statsErr = e; }).then(function () {
+        var box = body.querySelector('[data-impact-stats]');
+        if (box) box.innerHTML = statsHtml();
+      });
+    }
+
+    function galHtml() {
+      var n = im.photos.length;
+      return im.photos.map(function (x, i) {
+        var label = 'photo ' + (i + 1);
+        return '<div class="pp-gal-item" role="listitem"><img src="' + esc(x.objUrl || x.url) + '" alt="Giveaway ' + label + '">' +
+          (x.url ? '' : '<span class="pp-gal-up">Uploading…</span>') +
+          '<div class="pp-gal-btns">' +
+            '<button type="button" data-im-move="' + i + '" data-dir="-1" aria-label="Move ' + label + ' left"' + (i === 0 || !x.url ? ' disabled' : '') + '>◀</button>' +
+            '<button type="button" data-im-move="' + i + '" data-dir="1" aria-label="Move ' + label + ' right"' + (i === n - 1 || !x.url ? ' disabled' : '') + '>▶</button>' +
+            '<button type="button" data-im-del="' + i + '" aria-label="Remove ' + label + '"' + (x.url ? '' : ' disabled') + '>×</button></div></div>';
+      }).join('') +
+        (n < MAX_IMPACT_PHOTOS ? '<label class="pp-gal-add" for="as-im-file" tabindex="0" role="button" data-im-add><span aria-hidden="true">+</span>Add photos<small>' + (MAX_IMPACT_PHOTOS - n) + ' left</small></label>' : '');
+    }
+    function paintGal() { var g = body.querySelector('[data-im-gal]'); if (g) g.innerHTML = galHtml(); }
+    function addImpactPhotos(files) {
+      var errEl = body.querySelector('[data-im-err]'), msgs = [];
+      if (errEl) errEl.textContent = '';
+      Array.prototype.forEach.call(files || [], function (file) {
+        if (im.photos.length >= MAX_IMPACT_PHOTOS) { msgs.push('Up to ' + MAX_IMPACT_PHOTOS + ' photos.'); return; }
+        if (IMG_TYPES.indexOf(file.type) === -1) { msgs.push(file.name + ': choose a JPEG, PNG or WebP image.'); return; }
+        if (file.size > 15 * 1024 * 1024) { msgs.push(file.name + ' is larger than 15 MB.'); return; }
+        var item = { url: null, objUrl: URL.createObjectURL(file) };
+        im.photos.push(item);
+        iTouched = true; dirty = true;
+        A.uploadImage(file, 'impact').then(function (url) {
+          item.url = url;
+        }, function (e) {
+          im.photos = im.photos.filter(function (p) { return p !== item; });
+          A.toast('Photo upload failed: ' + errMsg(e), 'error');
+        }).then(function () {
+          URL.revokeObjectURL(item.objUrl); item.objUrl = null;
+          paintGal();
+        });
+      });
+      if (msgs.length && errEl) errEl.textContent = msgs.filter(function (m, i) { return msgs.indexOf(m) === i; }).join(' ');
+      paintGal();
+    }
+
+    function card(title, help, inner, sec) {
+      return '<section class="card cg-form"' + (sec ? ' data-sec="' + sec + '"' : '') + ' style="padding:22px;margin-bottom:16px;max-width:900px"><h3 style="margin:0">' + title + '</h3>' +
         (help ? '<p class="cg-help" style="margin:2px 0 6px">' + help + '</p>' : '') + inner + '</section>';
     }
     function field(name, label, value, opts) {
       opts = opts || {};
       var id = 'as-' + name.replace(/\W/g, '-');
+      var key = (opts.attr || 'data-k') + '="' + name + '"' + (opts.max ? ' maxlength="' + opts.max + '"' : '');
       return '<div class="field"><label for="' + id + '">' + esc(label) + (opts.where ? ' <span class="cg-opt">· ' + esc(opts.where) + '</span>' : '') + '</label>' +
         (opts.long
-          ? '<textarea id="' + id + '" class="textarea" rows="2" data-k="' + name + '">' + esc(value) + '</textarea>'
-          : '<input id="' + id + '" class="input" data-k="' + name + '"' + (opts.mode ? ' inputmode="' + opts.mode + '"' : '') + (opts.type ? ' type="' + opts.type + '"' : '') + ' value="' + esc(value) + '"' + (opts.ph ? ' placeholder="' + esc(opts.ph) + '"' : '') + '>') +
+          ? '<textarea id="' + id + '" class="textarea" rows="2" ' + key + '>' + esc(value) + '</textarea>'
+          : '<input id="' + id + '" class="input" ' + key + (opts.mode ? ' inputmode="' + opts.mode + '"' : '') + (opts.type ? ' type="' + opts.type + '"' : '') + ' value="' + esc(value) + '"' + (opts.ph ? ' placeholder="' + esc(opts.ph) + '"' : '') + '>') +
         (opts.help ? '<span class="cg-help">' + esc(opts.help) + '</span>' : '') + '</div>';
     }
 
@@ -124,12 +240,43 @@
           '<div class="pp-two">' + field('delivery.standardFee', 'Standard delivery fee (₦)', d.delivery.standardFee, { mode: 'numeric' }) +
             field('delivery.marketFee', 'Groceries & Local Market delivery fee (₦)', d.delivery.marketFee, { mode: 'numeric' }) + '</div>' +
           field('delivery.areaNote', 'Where you deliver', d.delivery.areaNote, { where: 'Delivery address screen' }) +
-          '<div class="pp-avail"><div><b>Offer “Pay on delivery”</b><small>Customers pay the delivery fee online and the rest to the rider. Switch off to accept online payment only.</small></div>' +
-            '<button type="button" class="pp-switch" role="switch" aria-checked="' + !!d.delivery.payOnDelivery + '" data-pod aria-label="Pay on delivery"><i></i></button></div>') +
+          '<p class="muted" style="margin:4px 0 0">Every order is paid in full online through Paystack (card, bank transfer or USSD).</p>') +
 
         card('Christmas campaign', 'The pre-order goal and when the campaign ends (it disappears from the app after this).',
           '<div class="pp-two">' + field('campaign.goal', 'Goal (pre-orders)', d.campaign.goal, { mode: 'numeric' }) +
             '<div class="field"><label for="as-end">Ends (Lagos time)</label><div style="display:flex;gap:8px"><input id="as-end" class="input" type="date" data-end-date value="' + esc(end[0]) + '"><input class="input" type="time" data-end-time value="' + esc(end[1]) + '" aria-label="End time"></div></div></div>') +
+
+        card('Send food home', 'Customers abroad order for family in Nigeria: they pay in naira by card and the app shows a rough figure in their currency using these rates.',
+          (gLoaded ? '' : '<p class="cg-warn" style="margin:6px 0">Not set up yet. Run supabase/growth.sql in the Supabase SQL Editor so customers can place gift orders. Saving here stores these settings.</p>') +
+          '<div class="pp-avail"><div><b>Offer “Send food home”</b><small>Switch off to hide gift orders in the app.</small></div>' +
+            '<button type="button" class="pp-switch" role="switch" aria-checked="' + gf.enabled + '" data-gift-on aria-label="Offer Send food home"><i></i></button></div>' +
+          '<div class="field"><span class="cg-lbl">Exchange rates (naira for 1 unit)</span>' +
+            '<div class="pp-two">' + GIFT_CURRENCIES.map(function (c) {
+              return field('gifting.rates.' + c[0], '₦ per 1 ' + c[1], numStr(gf.rates[c[0]]), { attr: 'data-gk', mode: 'decimal', ph: numStr(GIFT_DEFAULTS.rates[c[0]]) });
+            }).join('') + '</div>' +
+            '<span class="cg-help">Only for the rough figure customers see. Update them when the rate moves.</span></div>' +
+          field('gifting.note', 'Note under the price', gf.note, { attr: 'data-gk', long: true, max: 200, where: 'Send food home screen' }),
+          'gifting') +
+
+        card('Impact', 'The meals-given page in the app: how many meals each order gives, your goal, the next giveaway and photos from it.',
+          (iLoaded ? '' : '<p class="cg-warn" style="margin:6px 0">Not set up yet. Run supabase/growth.sql in the Supabase SQL Editor so the app can count meals. Saving here stores these settings.</p>') +
+          '<div data-impact-stats>' + statsHtml() + '</div>' +
+          '<div class="pp-avail"><div><b>Show the Impact page</b><small>Switch off to hide it in the app.</small></div>' +
+            '<button type="button" class="pp-switch" role="switch" aria-checked="' + im.enabled + '" data-impact-on aria-label="Show the Impact page"><i></i></button></div>' +
+          '<div class="pp-two">' +
+            field('impact.meals_per_order', 'Meals given per paid order', numStr(im.meals_per_order), { attr: 'data-ik', mode: 'decimal', help: 'Decimals are fine, e.g. 0.5. Christmas giving packs always count as 1 meal each.' }) +
+            field('impact.base_meals', 'Meals given before the app', numStr(im.base_meals), { attr: 'data-ik', mode: 'numeric', help: 'Added to the all-time total.' }) +
+            field('impact.goal', 'Goal (meals)', numStr(im.goal), { attr: 'data-ik', mode: 'numeric' }) +
+            field('impact.goal_label', 'Goal period', im.goal_label, { attr: 'data-ik', ph: 'this month', max: 40, help: 'Shown as “500 meals this month”.' }) +
+            field('impact.next_giveaway', 'Next giveaway', im.next_giveaway, { attr: 'data-ik', type: 'date', help: 'Leave empty if no date is set.' }) +
+            field('impact.place', 'Where', im.place, { attr: 'data-ik', ph: 'e.g. Ikeja community centre', max: 120 }) +
+          '</div>' +
+          field('impact.quote', 'Quote', im.quote, { attr: 'data-ik', long: true, max: 300, help: 'Up to 300 characters, e.g. a thank-you from someone you fed.' }) +
+          '<div class="field"><span class="cg-lbl" id="as-im-gl">Photos from giveaways <span class="cg-opt">(up to ' + MAX_IMPACT_PHOTOS + ')</span></span>' +
+            '<div class="pp-gal" role="list" aria-labelledby="as-im-gl" data-im-gal>' + galHtml() + '</div>' +
+            '<input type="file" id="as-im-file" class="cg-file" accept="image/jpeg,image/png,image/webp" multiple data-im-file>' +
+            '<span class="cg-err" data-im-err role="alert"></span></div>',
+          'impact') +
 
         card('Wording', 'The main texts customers read. Leave one empty to use the original.',
           TEXTS.map(function (t) { return field('texts.' + t[0], t[1], d.texts[t[0]], { where: t[2], long: t[3] }); }).join('') +
@@ -182,6 +329,18 @@
       if (de && de.value) d.campaign.endsAt = de.value + 'T' + (dt.value || '23:59') + ':00+01:00';
       Array.prototype.forEach.call(body.querySelectorAll('[data-step]'), function (inp) { d.texts.requestSentSteps[+inp.getAttribute('data-step')][inp.getAttribute('data-part')] = inp.value; });
       Array.prototype.forEach.call(body.querySelectorAll('[data-faq]'), function (inp) { d.faq[+inp.getAttribute('data-faq')][inp.getAttribute('data-part')] = inp.value; });
+      // Send food home + Impact
+      Array.prototype.forEach.call(body.querySelectorAll('[data-gk]'), function (inp) {
+        var k = inp.getAttribute('data-gk');
+        if (k.indexOf('gifting.rates.') === 0) gf.rates[k.slice(14)] = parseNum(inp.value);
+        else if (k === 'gifting.note') gf.note = inp.value;
+      });
+      Array.prototype.forEach.call(body.querySelectorAll('[data-ik]'), function (inp) {
+        var k = inp.getAttribute('data-ik').slice(7), v = inp.value;
+        if (k === 'meals_per_order' || k === 'base_meals' || k === 'goal') im[k] = parseNum(v);
+        else if (k === 'next_giveaway') im[k] = /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '';
+        else im[k] = v;
+      });
     }
 
     function questionForm(q) {
@@ -212,11 +371,39 @@
       });
     }
 
-    body.addEventListener('input', function () { dirty = true; });
+    body.addEventListener('input', function (e) {
+      dirty = true;
+      var sec = e.target.closest && e.target.closest('[data-sec]');
+      if (sec && sec.getAttribute('data-sec') === 'gifting') gTouched = true;
+      if (sec && sec.getAttribute('data-sec') === 'impact' && !e.target.hasAttribute('data-im-file')) iTouched = true;
+    });
+    body.addEventListener('change', function (e) {
+      if (!e.target.hasAttribute('data-im-file')) return;
+      var files = Array.prototype.slice.call(e.target.files || []);
+      e.target.value = '';
+      addImpactPhotos(files);
+    });
+    body.addEventListener('keydown', function (e) {
+      if ((e.key === 'Enter' || e.key === ' ') && e.target.hasAttribute && e.target.hasAttribute('data-im-add')) {
+        e.preventDefault();
+        var f = body.querySelector('[data-im-file]'); if (f) f.click();
+      }
+    });
     body.addEventListener('click', async function (e) {
       var b = e.target.closest('button'); if (!b || b.disabled) return;
       var v;
       if (b.hasAttribute('data-pod')) { d.delivery.payOnDelivery = !d.delivery.payOnDelivery; b.setAttribute('aria-checked', String(d.delivery.payOnDelivery)); dirty = true; return; }
+      if (b.hasAttribute('data-gift-on')) { gf.enabled = !gf.enabled; b.setAttribute('aria-checked', String(gf.enabled)); dirty = true; gTouched = true; return; }
+      if (b.hasAttribute('data-impact-on')) { im.enabled = !im.enabled; b.setAttribute('aria-checked', String(im.enabled)); dirty = true; iTouched = true; return; }
+      if ((v = b.getAttribute('data-im-del')) != null) { im.photos.splice(+v, 1); dirty = true; iTouched = true; paintGal(); return; }
+      if ((v = b.getAttribute('data-im-move')) != null) {
+        var pi = +v, pj = pi + Number(b.getAttribute('data-dir'));
+        if (pj < 0 || pj >= im.photos.length) return;
+        im.photos.splice(pj, 0, im.photos.splice(pi, 1)[0]); dirty = true; iTouched = true; paintGal();
+        var nb = body.querySelector('[data-im-move="' + pj + '"][data-dir="' + b.getAttribute('data-dir') + '"]');
+        if (nb && !nb.disabled) nb.focus();
+        return;
+      }
       collect();
       if (b.hasAttribute('data-cq-add')) { var nq = await questionForm(null); if (nq) { d.checkoutQuestions.push(nq); dirty = true; paint(); } return; }
       if ((v = b.getAttribute('data-cq-edit')) != null) { var eq = await questionForm(d.checkoutQuestions[+v]); if (eq) { d.checkoutQuestions[+v] = eq; dirty = true; paint(); } return; }
@@ -232,11 +419,29 @@
       collect();
       if (!d.contact.phone.replace(/\D/g, '')) { A.toast('Enter the phone number.', 'error'); return; }
       if (!(d.delivery.standardFee > 0) || !(d.delivery.marketFee > 0)) { A.toast('Enter both delivery fees.', 'error'); return; }
+      if (gTouched) {
+        var badRate = GIFT_CURRENCIES.find(function (c) { var r = gf.rates[c[0]]; return !(typeof r === 'number' && isFinite(r) && r > 0); });
+        if (badRate) { A.toast('Send food home: enter a rate above 0 for ' + badRate[1] + '.', 'error'); return; }
+      }
+      if (iTouched) {
+        if (!(isFinite(im.meals_per_order) && im.meals_per_order >= 0)) { A.toast('Impact: enter the meals per order (0 or more).', 'error'); return; }
+        if (!(Number.isInteger(im.base_meals) && im.base_meals >= 0)) { A.toast('Impact: meals before the app must be a whole number (0 or more).', 'error'); return; }
+        if (!(Number.isInteger(im.goal) && im.goal >= 0)) { A.toast('Impact: the goal must be a whole number (0 or more).', 'error'); return; }
+        if (im.quote.trim().length > 300) { A.toast('Impact: keep the quote to 300 characters.', 'error'); return; }
+        if (im.photos.some(function (p) { return !p.url; })) { A.toast('Impact: wait for the photos to finish uploading.', 'error'); return; }
+      }
       d.faq = d.faq.filter(function (f) { return f.q.trim() && f.a.trim(); });
       A.setLoading(saveBtn, true, 'Saving…');
-      var r = await A.sb.from('site_settings').upsert({ key: KEY, value: d, updated_at: new Date().toISOString() }).select('key').single();
+      var now = new Date().toISOString();
+      function up(key, value) { return A.sb.from('site_settings').upsert({ key: key, value: value, updated_at: now }).select('key').single(); }
+      var gVal = gTouched ? giftValue() : null, iVal = iTouched ? impactValue() : null;
+      var rs = await Promise.all([up(KEY, d), gVal ? up(GIFT_KEY, gVal) : null, iVal ? up(IMPACT_KEY, iVal) : null]);
       A.setLoading(saveBtn, false);
-      if (r.error) { A.toast('Couldn’t save: ' + errMsg(r.error), 'error'); return; }
+      // Remember what was saved, so a failure in one part doesn't resend the others.
+      if (gVal && !rs[1].error) { gLoaded = gVal; gTouched = false; }
+      if (iVal && !rs[2].error) { iLoaded = iVal; iTouched = false; loadStats(); }
+      var failed = rs.map(function (r, i) { return r && r.error ? ['App settings', 'Send food home', 'Impact'][i] + ': ' + errMsg(r.error) : null; }).filter(Boolean);
+      if (failed.length) { A.toast('Couldn’t save. ' + failed.join(' · '), 'error'); paint(); return; }
       dirty = false;
       A.toast('Saved. The app updates in a few seconds.', 'success');
       paint();
@@ -248,6 +453,7 @@
     };
 
     paint();
+    loadStats();
   }
 
   A.registerSection({ id: 'app-settings', label: 'App settings', icon: ICON, order: 5.7, render: render });

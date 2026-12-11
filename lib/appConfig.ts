@@ -35,7 +35,7 @@ export const DEFAULT_CONFIG = {
         marketFee: 5000,
         areaNote: "We deliver to your door across Lagos.",
         /** Offer "Pay on delivery" (only the delivery fee is paid online). */
-        payOnDelivery: true,
+        payOnDelivery: false,
     },
     campaign: {
         goal: 10000,

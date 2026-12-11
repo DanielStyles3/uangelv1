@@ -384,6 +384,7 @@ a.stat:hover, button.stat:hover { transform: translateY(-1px); box-shadow: 0 2px
 .badge-danger { background: var(--red-soft); color: var(--red); }
 .badge-neutral { background: var(--line-2); color: var(--grey-2); }
 .badge-orange { background: var(--orange-soft); color: #C2410C; }
+.badge-gift { background: #FBE7EF; color: #9D174D; }
 
 /* ---------- Media ---------- */
 .thumb {

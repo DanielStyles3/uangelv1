@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Image, Linking, Modal, Pressable, ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -22,6 +22,7 @@ import { Order, OrderStatus } from "@/type";
 import { Palette, shadowFor, useTheme, useThemedStyles } from "@/lib/theme";
 
 import { notify } from "@/lib/notice";
+import { useImpactSettings, waDigits } from "@/lib/growth";
 type IconName = keyof typeof Ionicons.glyphMap;
 
 // Hero card copy + colours per status.
@@ -152,6 +153,10 @@ export default function OrderDetails() {
     const [hideInvite, setHideInvite] = useState(false);
     const { addItem } = useCartStore();
     const [isCancelling, setIsCancelling] = useState(false);
+    // Impact page link under "Payment successful" (only when the admin has it switched on).
+    const impact = useImpactSettings();
+    // Delivery photo shown full screen.
+    const [photoOpen, setPhotoOpen] = useState(false);
 
     // Refresh when coming back to this screen…
     useFocusEffect(useCallback(() => { refetch(); }, [])); // eslint-disable-line react-hooks/exhaustive-deps
@@ -201,6 +206,22 @@ export default function OrderDetails() {
     // A pre-order for the less privileged: the order contains a Christmas pre-order product.
     const packIds = new Set((packs ?? []).map((p) => p.id));
     const isGiving = items.some((i) => !!i.menu_id && packIds.has(i.menu_id));
+    // Send food home: delivered to someone else.
+    const isGift = !!order.is_gift;
+    const giftName = order.gift_recipient_name?.trim() || 'them';
+    const giftFirst = giftName.split(/\s+/)[0];
+
+    /** WhatsApp the recipient so they know food is coming (their number is the order's phone). */
+    const tellRecipient = () => {
+        const from = order.gift_from_name?.trim();
+        const text = [
+            `Hi ${giftFirst}! ${from ? `${from} has` : 'I have'} sent you food from U Angel Foods. It's on its way to you${order.city ? ` in ${order.city}` : ''}, and the rider will call this number when they arrive.`,
+            order.gift_note?.trim() ? `"${order.gift_note.trim()}"` : '',
+            'Enjoy!',
+        ].filter(Boolean).join('\n\n');
+        Linking.openURL(`https://wa.me/${waDigits(order.phone)}?text=${encodeURIComponent(text)}`)
+            .catch(() => notify("Couldn’t open WhatsApp", 'Is WhatsApp installed on this phone?'));
+    };
 
     const orderAgain = () => {
         let added = 0;
@@ -283,10 +304,34 @@ export default function OrderDetails() {
                             <Text style={styles.successTitle}>Payment successful!</Text>
                             {isGiving ? (
                                 <Text style={styles.successBody}>Thank you. Every order helps feed someone in need. <Ionicons name="heart" size={14} color="#FD652A" /></Text>
+                            ) : isGift ? (
+                                <Text style={styles.successBody}>Your gift for {giftName} is on its way. We’ll keep you updated here.</Text>
                             ) : (
                                 <Text style={styles.successBody}>Thank you for your order. We’re getting it ready and will keep you updated here.</Text>
                             )}
+                            {impact && !isGiving && (
+                                <TouchableOpacity onPress={() => router.push('/impact')} hitSlop={6} accessibilityRole="link" style={styles.impactLink}>
+                                    <Text style={styles.impactLinkText}>This order helps feed someone in need <Ionicons name="heart" size={13} color="#fff" /></Text>
+                                    <Ionicons name="chevron-forward" size={14} color="#fff" />
+                                </TouchableOpacity>
+                            )}
                         </View>
+                    </Animated.View>
+                )}
+
+                {/* Just paid a gift: tell the recipient on WhatsApp */}
+                {placed === '1' && isPaid && isGift && (
+                    <Animated.View entering={FadeInDown.delay(250).duration(400)} style={styles.inviteCard}>
+                        <View style={styles.inviteTop}>
+                            <View style={[styles.inviteIcon, { backgroundColor: '#25D366' }]}><Ionicons name="logo-whatsapp" size={24} color="#fff" /></View>
+                            <View style={{ flex: 1, gap: 2 }}>
+                                <Text style={styles.inviteTitle}>Let {giftFirst} know</Text>
+                                <Text style={styles.inviteBody}>Send them a WhatsApp message so they expect the rider{order.gift_note ? ', with your note' : ''}.</Text>
+                            </View>
+                        </View>
+                        <TouchableOpacity style={[styles.inviteGo, { backgroundColor: '#25D366' }]} onPress={tellRecipient} activeOpacity={0.85} accessibilityRole="button">
+                            <Text style={[styles.inviteGoText, { color: '#fff' }]}>Tell {giftFirst} it&apos;s coming</Text>
+                        </TouchableOpacity>
                     </Animated.View>
                 )}
 
@@ -342,6 +387,38 @@ export default function OrderDetails() {
                 {(inProgress || order.status === 'delivered') && (
                     <Animated.View entering={FadeInDown.delay(140)}>
                         <Tracker order={order} />
+                    </Animated.View>
+                )}
+
+                {/* Delivered: the photo at the door (added by the admin) */}
+                {order.delivery_photo_url ? (
+                    <Animated.View entering={FadeInDown.delay(170)} style={styles.card}>
+                        <View style={styles.cardHead}>
+                            <Text style={styles.cardTitle}>Delivered — photo</Text>
+                            <Ionicons name="camera" size={18} color={accent} />
+                        </View>
+                        <Pressable onPress={() => setPhotoOpen(true)} accessibilityRole="imagebutton" accessibilityLabel="View the delivery photo">
+                            <Image source={{ uri: order.delivery_photo_url }} style={styles.deliveryPhoto} resizeMode="cover" />
+                        </Pressable>
+                        <Text style={styles.trackNote}>Tap the photo to see it bigger</Text>
+                    </Animated.View>
+                ) : null}
+
+                {/* Send food home: who it's for and the note */}
+                {isGift && (
+                    <Animated.View entering={FadeInDown.delay(185)} style={styles.card}>
+                        <View style={styles.giftPill}>
+                            <Ionicons name="gift" size={14} color="#fff" />
+                            <Text style={styles.giftPillText} numberOfLines={1}>Gift for {giftName}</Text>
+                        </View>
+                        {order.gift_from_name ? <Text style={[styles.infoSub, { marginTop: 10 }]}>From {order.gift_from_name}</Text> : null}
+                        {order.gift_note ? <Text style={styles.giftNote}>“{order.gift_note}”</Text> : null}
+                        {isPaid && order.status !== 'cancelled' && order.status !== 'delivered' && (
+                            <TouchableOpacity onPress={tellRecipient} style={[styles.shareBtn, { marginTop: 12 }]} hitSlop={8}>
+                                <Ionicons name="logo-whatsapp" size={16} color={accent} />
+                                <Text style={styles.shareText}>Tell {giftFirst} it&apos;s coming</Text>
+                            </TouchableOpacity>
+                        )}
                     </Animated.View>
                 )}
 
@@ -419,7 +496,7 @@ export default function OrderDetails() {
 
                 {/* Delivery */}
                 <Animated.View entering={FadeInDown.delay(320)} style={styles.card}>
-                    <Text style={[styles.cardTitle, { marginBottom: 12 }]}>Delivery details</Text>
+                    <Text style={[styles.cardTitle, { marginBottom: 12 }]}>{isGift ? `Delivering to ${giftName}` : 'Delivery details'}</Text>
                     <View style={styles.infoRow}>
                         <View style={styles.infoIcon}><Ionicons name="location" size={18} color={accent} /></View>
                         <View style={{ flex: 1 }}>
@@ -453,6 +530,18 @@ export default function OrderDetails() {
                     </TouchableOpacity>
                 </Animated.View>
             </ScrollView>
+
+            {/* Delivery photo, full screen */}
+            {order.delivery_photo_url ? (
+                <Modal visible={photoOpen} transparent animationType="fade" onRequestClose={() => setPhotoOpen(false)} statusBarTranslucent>
+                    <Pressable style={styles.photoBackdrop} onPress={() => setPhotoOpen(false)} accessibilityLabel="Close photo">
+                        <Image source={{ uri: order.delivery_photo_url }} style={styles.photoBig} resizeMode="contain" />
+                        <View style={[styles.photoClose, { top: insets.top + 12 }]}>
+                            <Ionicons name="close" size={22} color="#fff" />
+                        </View>
+                    </Pressable>
+                </Modal>
+            ) : null}
         </SafeAreaView>
     );
 }
@@ -490,6 +579,16 @@ const makeStyles = (p: Palette) => {
     successIcon: { width: 46, height: 46, borderRadius: 23, backgroundColor: 'rgba(255,255,255,0.25)', alignItems: 'center', justifyContent: 'center' },
     successTitle: { fontFamily: 'Quicksand-Bold', fontSize: 17, color: '#fff' },
     successBody: { fontFamily: 'Quicksand-Medium', fontSize: 13, color: 'rgba(255,255,255,0.9)', marginTop: 2 },
+    impactLink: { flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-start', marginTop: 8, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.2)' },
+    impactLinkText: { fontFamily: 'Quicksand-Bold', fontSize: 12.5, color: '#fff' },
+
+    giftPill: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', maxWidth: '100%', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: '#FD652A' },
+    giftPillText: { fontFamily: 'Quicksand-Bold', fontSize: 13, color: '#fff', flexShrink: 1 },
+    giftNote: { fontFamily: 'Quicksand-SemiBold', fontSize: 14.5, lineHeight: 21, color: ink, marginTop: 10, fontStyle: 'italic' },
+    deliveryPhoto: { width: '100%', aspectRatio: 4 / 3, borderRadius: 16, backgroundColor: d(p.skeleton, '#FFF3E6') },
+    photoBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.92)', alignItems: 'center', justifyContent: 'center' },
+    photoBig: { width: '100%', height: '80%' },
+    photoClose: { position: 'absolute', right: 16, width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.18)', alignItems: 'center', justifyContent: 'center' },
 
     hero: { flexDirection: 'row', alignItems: 'center', gap: 16, padding: 18, borderRadius: 24, borderWidth: 1 },
     heroIconWrap: { width: 60, height: 60, alignItems: 'center', justifyContent: 'center' },

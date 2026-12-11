@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { FlatList, Image, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import {SafeAreaView} from "react-native-safe-area-context";
 import {router} from "expo-router";
@@ -9,6 +10,7 @@ import useAuthStore from "@/store/auth.store";
 import CartItem from "@/components/CartItem";
 import ProductImage from "@/components/ProductImage";
 import QuickAdd from "@/components/QuickAdd";
+import RestockSaveSheet from "@/components/RestockSaveSheet";
 import SalePrice from "@/components/SalePrice";
 import ScalePress from "@/components/ScalePress";
 import Skeleton from "@/components/Skeleton";
@@ -123,6 +125,7 @@ const CartScreen = ({ showBack = false }: { showBack?: boolean }) => {
     ) : null;
     const { items, getTotalItems, getTotalPrice, clearCart, saveCartForLater } = useCartStore();
     const { user } = useAuthStore();
+    const [restockOpen, setRestockOpen] = useState(false);
     const { data: menu, loading: menuLoading } = useFetch({ fn: getMenu, params: { limit: 12 } });
 
     const { fee: rawFee, ready: feeReady } = useDeliveryFee(items.map((i) => i.id));
@@ -160,6 +163,16 @@ const CartScreen = ({ showBack = false }: { showBack?: boolean }) => {
                 },
             },
         ]);
+
+    const saveRestock = () => {
+        if (!user) {
+            return notify('Sign in first', 'Sign in to save a restock basket. Your cart stays as it is.', [
+                { text: 'Not now', style: 'cancel' },
+                { text: 'Sign in', onPress: () => router.push('/sign-in') },
+            ]);
+        }
+        setRestockOpen(true);
+    };
 
     // ---------- Empty state ----------
     if (items.length === 0) {
@@ -213,6 +226,19 @@ const CartScreen = ({ showBack = false }: { showBack?: boolean }) => {
                     </View>
                     <Text style={styles.saveCta}>Save</Text>
                 </TouchableOpacity>
+
+                {/* Restock basket: the same items again every week / 2 weeks / month (reminder, no auto-charge) */}
+                {!givingOnly && (
+                    <TouchableOpacity onPress={saveRestock} style={[styles.saveRow, { marginTop: 10 }]} activeOpacity={0.8} accessibilityRole="button">
+                        <View style={styles.saveIcon}><Ionicons name="repeat" size={17} color={p.orange} /></View>
+                        <View style={{ flex: 1 }}>
+                            <Text style={styles.saveTitle}>Buy these often?</Text>
+                            <Text style={styles.saveSub}>Save as a restock basket and we’ll remind you</Text>
+                        </View>
+                        <Text style={styles.saveCta}>Set up</Text>
+                    </TouchableOpacity>
+                )}
+                <RestockSaveSheet visible={restockOpen} items={items} onClose={() => setRestockOpen(false)} />
 
                 {/* Items */}
                 <View style={{ marginTop: 16 }}>

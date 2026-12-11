@@ -29,7 +29,7 @@ const DEFAULT_FAQS: { q: string; a: string }[] = [
     },
     {
         q: 'How can I pay?',
-        a: 'Pay everything online with Paystack (card, bank transfer or USSD), or choose Pay on delivery: you pay the delivery fee online first, then pay for your items to the rider in cash or by transfer. Your order is confirmed once Paystack confirms the online payment.',
+        a: 'Every order is paid in full online with Paystack: card, bank transfer or USSD. Your order is confirmed as soon as Paystack confirms the payment.',
     },
     {
         q: 'I closed the payment page — what now?',
