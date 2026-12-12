@@ -263,6 +263,7 @@
     var email = p && p.email;
 
     var head = '<div class="row" style="margin-bottom:14px">' + (gift ? giftPill() : '') + A.badge(o.status) + A.badge(o.payment_status) + podBadge(o) +
+      (o.paid_offline ? A.badge('info', 'Paid outside the app') : '') +
       '<span class="muted small">Placed ' + esc(A.formatDateTime(o.created_at)) + '</span></div>';
 
     var notices = '';
@@ -351,7 +352,13 @@
           '<dt>Collect on delivery</dt><dd>' + esc(A.formatNaira(o.balance_due)) +
             (o.balance_collected_at ? ' \u00b7 collected ' + esc(A.formatDateTime(o.balance_collected_at)) : ' \u00b7 not collected yet') + '</dd>'
         : '') +
-      '</dl><p class="small muted" style="margin-top:10px">Payment status is set by Paystack and can\u2019t be changed here.</p>' +
+      (o.paid_offline ? '<dt>Paid outside the app</dt><dd>Yes (bank transfer, cash or POS recorded by an admin)</dd>' : '') +
+      '</dl>' + offlineHtml(o) +
+      (o.payment_status !== 'paid' && typeof A.openRecordPayment === 'function'
+        ? '<p class="small muted" style="margin-top:10px">Payment status is set by Paystack. If the customer paid by transfer straight into the account (or in cash / by POS), record it here and the order is marked as paid.</p>' +
+          '<button type="button" class="btn btn-primary btn-sm" data-record-pay style="margin-top:6px">' + I.money + 'Record payment received</button>'
+        : o.paid_offline ? ''
+        : '<p class="small muted" style="margin-top:10px">Payment status is set by Paystack and can\u2019t be changed here.</p>') +
       (needsCollecting(o) && o.payment_status === 'paid'
         ? '<button type="button" class="btn btn-primary btn-sm" data-collect style="margin-top:10px">' + I.check + 'Mark balance collected (' + esc(A.formatNaira(o.balance_due)) + ')</button>'
         : '');
@@ -375,6 +382,30 @@
           '<div class="panel"><h3>Payment</h3>' + payment + '</div>' +
         '</div>' +
       '</div>';
+  }
+
+  /* Payments received outside the app (public.offline_payments) linked to this order. */
+  var PAY_METHODS = { bank_transfer: 'Bank transfer', cash: 'Cash', pos: 'POS', other: 'Other' };
+  function offlineHtml(o) {
+    var list = o._offline;
+    if (!Array.isArray(list) || !list.length) return '';
+    var sum = list.reduce(function (s, x) { return s + (Number(x.amount) || 0); }, 0);
+    return '<div style="margin-top:12px"><div class="small muted strong" style="margin-bottom:6px">Payments recorded outside the app (' + esc(A.formatNaira(sum)) + ')</div>' +
+      list.map(function (x) {
+        return '<div class="note-box" style="margin-bottom:6px;display:flex;gap:10px;align-items:center">' +
+          (x.proof_url ? '<a href="' + esc(x.proof_url) + '" target="_blank" rel="noopener" title="Open proof of payment"><img src="' + esc(x.proof_url) + '" alt="Proof of payment" loading="lazy" style="width:44px;height:44px;object-fit:cover;border-radius:8px;display:block"></a>' : '') +
+          '<div style="min-width:0"><strong>' + esc(A.formatNaira(x.amount)) + '</strong> · ' + esc(PAY_METHODS[x.method] || A.statusLabel(x.method)) + ' · ' + esc(A.formatDate(x.received_on)) +
+            (x.reference ? '<div class="small muted" style="word-break:break-all">Ref: ' + esc(x.reference) + '</div>' : '') +
+            (x.payer_name ? '<div class="small muted">From ' + esc(x.payer_name) + '</div>' : '') +
+            (x.note ? '<div class="small muted" style="white-space:pre-wrap">' + esc(x.note) + '</div>' : '') + '</div></div>';
+      }).join('') + '</div>';
+  }
+  /** Linked offline payments, or null when the table isn't there yet (supabase/hide-and-payments.sql). */
+  async function fetchOffline(orderId) {
+    try {
+      var res = await A.sb.from('offline_payments').select('*').eq('order_id', orderId).order('received_on', { ascending: false }).order('created_at', { ascending: false });
+      return res.error ? null : (res.data || []);
+    } catch (e) { return null; }
   }
 
   /* Send food home: who it's for, who it's from, the message and the currency the customer saw. */
@@ -502,6 +533,26 @@
     var co = body.querySelector('[data-customer-orders]');
     if (co) co.addEventListener('click', function () { m.close(); A.navigate('orders', { customer: order.user_id }); });
 
+    // Paid by transfer straight into the account (or cash / POS): record it, which marks the order paid.
+    var rp = body.querySelector('[data-record-pay]');
+    if (rp) rp.addEventListener('click', function () {
+      if (busy || typeof A.openRecordPayment !== 'function') return;
+      A.openRecordPayment({
+        order: order, customer: order.user_id, amount: order.total,
+        onSaved: async function () {
+          try {
+            var fresh = A.unwrap(await A.sb.from('orders').select('*, order_items(*)').eq('id', order.id).maybeSingle());
+            if (fresh) { Object.keys(fresh).forEach(function (k) { order[k] = fresh[k]; }); }
+          } catch (e) { /* keep what we have */ }
+          order._offline = await fetchOffline(order.id);
+          if (S) updateRow(order);
+          if (typeof m.onChanged === 'function') m.onChanged(order);
+          A.refreshBadges();
+          if (m.isOpen()) { body.innerHTML = detailHtml(order, profile); bindDetail(m, order, profile); }
+        }
+      });
+    });
+
     // Delivery photo: upload / replace / remove.
     var pf = body.querySelector('[data-photo-file]');
     var pick = body.querySelector('[data-photo-pick]');
@@ -563,7 +614,12 @@
       var order = A.unwrap(res);
       if (!m.isOpen()) return;
       if (!order) { m.body.innerHTML = A.emptyState('Order not found', 'It may have been removed, or the link is wrong.', I.alert); return; }
-      var map = await A.fetchProfiles([order.user_id]).catch(function () { return new Map(); });
+      var extra = await Promise.all([
+        A.fetchProfiles([order.user_id]).catch(function () { return new Map(); }),
+        fetchOffline(order.id)
+      ]);
+      var map = extra[0];
+      order._offline = extra[1];
       var profile = map.get(order.user_id) || null;
       if (!m.isOpen()) return;
       m.body.innerHTML = detailHtml(order, profile);

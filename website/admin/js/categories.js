@@ -11,7 +11,10 @@
   var MAX_BYTES = 15 * 1024 * 1024;   // big camera photos are fine: they're shrunk before upload
   var DEFAULT_COLOR = '#FE8C00';
   var SWATCHES = ['#9D174D', '#991B1B', '#6B21A8', '#9A3412', '#166534', '#7A4419', '#0F5B78', '#FE8C00', '#181C2E'];
-  var COLS = 'id,name,description,parent_id,emoji,color,image_url,sort_order,delivery_note,kind,enquiry_only,is_export,created_at';
+  var COLS_BASE = 'id,name,description,parent_id,emoji,color,image_url,sort_order,delivery_note,kind,enquiry_only,is_export,created_at';
+  var COLS = COLS_BASE + ',is_hidden';
+  var hasHidden = true;    // false until supabase/hide-and-payments.sql has run (no categories.is_hidden yet)
+  var HIDE_HELP = 'Hidden categories, and everything inside them, disappear from the app straight away. Nothing is deleted; switch it off to bring them back.';
 
   function svg(d, size, sw) {
     return '<svg width="' + (size || 16) + '" height="' + (size || 16) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + (sw || 2.4) +
@@ -24,6 +27,8 @@
   var I_LEFT = svg('<path d="m15 18-6-6 6-6"/>', 13, 2.6);
   var I_RIGHT = svg('<path d="m9 18 6-6-6-6"/>', 13, 2.6);
   var I_PLUS = svg('<path d="M12 5v14M5 12h14"/>', 16, 2.6);
+  var I_EYE = svg('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>', 15, 2.2);
+  var I_EYE_OFF = svg('<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><path d="M1 1l22 22"/>', 15, 2.2);
 
   var S = null;            // { cats, byId, mains, subsBy, countBySub, menuTotal }
   var root = null;
@@ -87,10 +92,67 @@
     S.countBySub = counts; S.menuTotal = total; S.qCount = q || {};
   }
 
+  function missingHiddenCol(e) {
+    return /is_hidden/i.test(errMsg(e) + ' ' + ((e && (e.details || e.hint)) || '')) || (e && e.code === '42703');
+  }
+  function fetchCats() {
+    var make = function () { return Admin.sb.from('categories').select(COLS).order('sort_order', { ascending: true }).order('name'); };
+    return fetchAll(make).catch(function (e) {
+      if (!hasHidden || !missingHiddenCol(e)) throw e;
+      // Database not updated yet (supabase/hide-and-payments.sql not run): no hiding.
+      hasHidden = false; COLS = COLS_BASE;
+      return fetchAll(make);
+    });
+  }
+
+  /** '' = visible; 'self' = hidden itself; 'parent' = inside a hidden category. */
+  function hiddenWhy(c) {
+    if (!hasHidden || !c) return '';
+    if (c.is_hidden) return 'self';
+    for (var p = c.parent_id && S.byId[c.parent_id], i = 0; p && i < 10; i++, p = p.parent_id && S.byId[p.parent_id]) {
+      if (p.is_hidden) return 'parent';
+    }
+    return '';
+  }
+  function hiddenPill(c) {
+    var why = hiddenWhy(c);
+    if (!why) return '';
+    return why === 'self'
+      ? '<span class="cg-pill hid" title="Customers can’t see this or anything inside it">Hidden</span>'
+      : '<span class="cg-pill hid" title="Customers can’t see this because a category it sits in is hidden">Hidden (inside a hidden category)</span>';
+  }
+  function hiddenCls(c) { return hiddenWhy(c) ? ' cg-is-hidden' : ''; }
+  function hideBtn(c, cls) {
+    if (!hasHidden) return '';
+    var on = !!c.is_hidden;
+    return '<button type="button" class="cg-icon' + (cls || '') + (on ? ' cg-eye-off' : '') + '" data-hide="' + esc(c.id) + '" aria-pressed="' + on + '" aria-label="' +
+      (on ? 'Show ' + esc(c.name) + ' to customers' : 'Hide ' + esc(c.name) + ' from customers') + '" title="' +
+      (on ? 'Hidden from customers. Click to show it again' : 'Hide from customers') + '">' + (on ? I_EYE_OFF : I_EYE) + '</button>';
+  }
+  function isVisible(c) { return !hiddenWhy(c); }
+
+  async function toggleHidden(id) {
+    var c = S && S.byId[id];
+    if (!c || !hasHidden) return;
+    var next = !c.is_hidden;
+    c.is_hidden = next;
+    renderAll();
+    var focusBack = function () { var nb = root && root.querySelector('[data-hide="' + CSS.escape(id) + '"]'); if (nb) nb.focus(); };
+    focusBack();
+    var res = await Admin.sb.from('categories').update({ is_hidden: next }).eq('id', id);
+    if (res.error) {
+      c.is_hidden = !next;
+      renderAll(); focusBack();
+      Admin.toast('Couldn’t ' + (next ? 'hide' : 'show') + ' “' + c.name + '”: ' + errMsg(res.error), 'error');
+      return;
+    }
+    Admin.toast(next ? '“' + c.name + '” is hidden from customers, with everything inside it.' : '“' + c.name + '” is visible to customers again.', 'success');
+  }
+
   async function load() {
     var sb = Admin.sb;
     var r = await Promise.all([
-      fetchAll(function () { return sb.from('categories').select(COLS).order('sort_order', { ascending: true }).order('name'); }),
+      fetchCats(),
       fetchAll(function () { return sb.from('menu').select('id,category_id').order('id'); }),
       // Service questionnaires (empty until supabase/request-questions.sql has run).
       sb.from('request_questions').select('id,category_id').then(function (x) { return x.error ? [] : (x.data || []); })
@@ -144,7 +206,8 @@
         plural(S.mains.length, 'category', 'categories') + ' · ' + plural(subTotal, 'subcategory', 'subcategories') + ' · ' + plural(S.menuTotal, 'product') + '</p></div>' +
         '<button type="button" class="btn btn-primary" data-act="add-main">' + I_PLUS + 'New category</button></div>' +
       '<div class="cg-layout"><div class="cg-col">' +
-        '<p class="cg-tip" role="note">' + I_GRIP + '<span>Drag the dots to change the order customers see in the app, or use the arrows. Changes save straight away.</span></p>' +
+        '<p class="cg-tip" role="note">' + I_GRIP + '<span>Drag the dots to change the order customers see in the app, or use the arrows. Changes save straight away.' +
+          (hasHidden ? ' Use the eye button to hide a category (and everything inside it) from customers.' : ' To hide categories from customers, run supabase/hide-and-payments.sql in Supabase.') + '</span></p>' +
         '<div class="cg-tabs" role="tablist" aria-label="Filter categories">' +
           tab('all', 'All', S.mains.length) + tab('products', 'Shop', shopCount) + tab('service', 'Services', S.mains.length - shopCount) +
         '</div>' +
@@ -173,12 +236,12 @@
       var noPhoto = subs.filter(function (s) { return !s.image_url; }).length + (m.image_url ? 0 : 1);
       var color = colorOf(m);
       return '<article class="cg-cat' + (open ? ' open' : '') + '" data-id="' + esc(m.id) + '">' +
-        '<div class="cg-row">' +
+        '<div class="cg-row' + hiddenCls(m) + '">' +
           '<button type="button" class="cg-handle" draggable="true" data-drag-main="' + esc(m.id) + '" aria-label="Drag to reorder ' + esc(m.name) + '" title="Drag to reorder">' + I_GRIP + '</button>' +
           '<span class="cg-pos' + (service ? '' : ' live') + '" title="' + esc(service ? 'Position ' + pos + ' in the Catering & Events banner' : 'Position ' + pos + ' in the circles on Home') + '">' + pos + '</span>' +
           '<span class="cg-ring" style="border-color:' + color + '">' + pic(m, 'cg-ring-img') + '</span>' +
           '<div class="cg-info"><h3>' + esc(m.name) +
-            ' <span class="cg-pill ' + (service ? 'svc">Service' : 'shop">Shop') + '</span>' +
+            ' <span class="cg-pill ' + (service ? 'svc">Service' : 'shop">Shop') + '</span>' + hiddenPill(m) +
             (noPhoto ? '<span class="cg-pill warn">' + plural(noPhoto, 'photo') + ' missing</span>' : '') + '</h3>' +
             '<small>' + plural(subs.length, 'subcategory', 'subcategories') +
               (service ? ' · customers send requests' : ' · ' + plural(productCount(m), 'product')) +
@@ -186,6 +249,7 @@
           '<div class="cg-acts">' +
             '<button type="button" class="cg-icon" data-move-main="' + esc(m.id) + '" data-dir="-1" aria-label="Move ' + esc(m.name) + ' up"' + (i === 0 ? ' disabled' : '') + '>' + I_UP + '</button>' +
             '<button type="button" class="cg-icon" data-move-main="' + esc(m.id) + '" data-dir="1" aria-label="Move ' + esc(m.name) + ' down"' + (i === total - 1 ? ' disabled' : '') + '>' + I_DOWN + '</button>' +
+            hideBtn(m, '') +
             '<button type="button" class="btn btn-ghost btn-sm" data-edit="' + esc(m.id) + '">Edit</button>' +
             '<button type="button" class="cg-icon cg-chev" data-toggle="' + esc(m.id) + '" aria-expanded="' + open + '" aria-controls="cg-subs-' + esc(m.id) + '" aria-label="' + (open ? 'Hide' : 'Show') + ' subcategories of ' + esc(m.name) + '">' + I_DOWN + '</button>' +
           '</div>' +
@@ -201,13 +265,13 @@
       '<p class="cg-subs-note">Subcategories, in the order shown on the ' + esc(m.name) + ' page</p>' +
       '<div class="cg-grid">' + subs.map(function (s, j) {
         var pc = productCount(s), inner = subsOf(s.id).length;
-        return '<div class="cg-sub" data-sub="' + esc(s.id) + '" data-parent="' + esc(m.id) + '">' +
+        return '<div class="cg-sub' + hiddenCls(s) + '" data-sub="' + esc(s.id) + '" data-parent="' + esc(m.id) + '">' +
           '<div class="cg-sub-img">' + pic(s, 'cg-sub-pic') +
             '<button type="button" class="cg-grab" draggable="true" data-drag-sub="' + esc(s.id) + '" aria-label="Drag to reorder ' + esc(s.name) + '" title="Drag to reorder">' + I_GRIP + '</button>' +
             '<span class="cg-num">' + (j + 1) + '</span></div>' +
-          '<div class="cg-sub-body"><b>' + esc(s.name) + '</b>' +
+          '<div class="cg-sub-body"><b>' + esc(s.name) + '</b>' + (hiddenWhy(s) ? '<span>' + hiddenPill(s) + '</span>' : '') +
             '<small>' + (service && !pc ? 'Request type' : plural(pc, 'product')) + (s.image_url ? '' : ' · <span class="cg-miss">no photo</span>') + '</small>' +
-            '<div class="cg-tools">' +
+            '<div class="cg-tools">' + hideBtn(s, ' sm') +
               '<button type="button" class="cg-icon sm" data-move-sub="' + esc(s.id) + '" data-dir="-1" aria-label="Move ' + esc(s.name) + ' earlier"' + (j === 0 ? ' disabled' : '') + '>' + I_LEFT + '</button>' +
               '<button type="button" class="cg-icon sm" data-move-sub="' + esc(s.id) + '" data-dir="1" aria-label="Move ' + esc(s.name) + ' later"' + (j === subs.length - 1 ? ' disabled' : '') + '>' + I_RIGHT + '</button>' +
               '<button type="button" class="cg-edit" data-edit-sub="' + esc(s.id) + '">Edit</button>' +
@@ -243,11 +307,12 @@
       (groups.length ? groups.map(function (g, j) {
         var secs = subsOf(g.id);
         return '<div class="cg-tree-g">' +
-          '<div class="cg-tree-row"><span class="cg-tree-dot"></span><b>' + esc(g.name) + '</b><small>' + plural(productCount(g), 'product') + '</small>' +
-            '<span class="cg-tree-sp"></span>' + arrows(g, groups, j) +
+          '<div class="cg-tree-row' + hiddenCls(g) + '"><span class="cg-tree-dot"></span><b>' + esc(g.name) + '</b><small>' + plural(productCount(g), 'product') + '</small>' + hiddenPill(g) +
+            '<span class="cg-tree-sp"></span>' + hideBtn(g, ' sm') + arrows(g, groups, j) +
             '<button type="button" class="cg-edit" data-edit-sub="' + esc(g.id) + '">Edit</button></div>' +
           '<div class="cg-tree-secs">' + secs.map(function (x, k) {
-            return '<span class="cg-tree-sec"><span>' + esc(x.name) + ' <small>' + productCount(x) + '</small></span>' + arrows(x, secs, k) +
+            return '<span class="cg-tree-sec' + hiddenCls(x) + '"' + (hiddenWhy(x) ? ' title="' + (hiddenWhy(x) === 'self' ? 'Hidden from customers' : 'Hidden (inside a hidden category)') + '"' : '') + '><span>' + esc(x.name) + ' <small>' + productCount(x) + '</small>' +
+              (hiddenWhy(x) ? ' <small class="cg-hid-tag">' + (hiddenWhy(x) === 'self' ? 'Hidden' : 'Hidden (inside a hidden category)') + '</small>' : '') + '</span>' + hideBtn(x, ' sm') + arrows(x, secs, k) +
               '<button type="button" class="cg-icon sm" data-edit-sub="' + esc(x.id) + '" aria-label="Edit ' + esc(x.name) + '">✎</button></span>';
           }).join('') +
             '<button type="button" class="cg-tree-add" data-add-in="' + esc(g.id) + '">+ Section in ' + esc(g.name) + '</button></div>' +
@@ -258,10 +323,12 @@
   }
 
   function previewHtml() {
-    var shop = S.mains.filter(function (m) { return m.kind !== 'service'; });
-    var svc = S.mains.filter(function (m) { return m.kind === 'service'; });
+    // Hidden categories are left out: the preview shows what customers see.
+    var shop = S.mains.filter(function (m) { return m.kind !== 'service' && isVisible(m); });
+    var svc = S.mains.filter(function (m) { return m.kind === 'service' && isVisible(m); });
     var sel = S.byId[previewId];
-    var tiles = sel ? subsOf(sel.id).slice(0, 4) : [];
+    if (sel && !isVisible(sel)) sel = null;
+    var tiles = sel ? subsOf(sel.id).filter(isVisible).slice(0, 4) : [];
     return '<div><div class="cg-p-hello">Good afternoon 👋</div><div class="cg-p-loc">📍 Lekki, Lagos</div></div>' +
       '<div class="cg-p-search">Search cakes, drinks, groceries…</div>' +
       (shop.length ? '<div class="cg-p-circles">' + shop.map(function (m) {
@@ -304,6 +371,7 @@
       var t = root.querySelector('[data-toggle="' + CSS.escape(v) + '"]'); if (t) t.focus();
       return;
     }
+    if ((v = b.getAttribute('data-hide'))) { toggleHidden(v); return; }
     if (b.getAttribute('data-act') === 'add-main') return openEditor('main', null, null);
     if ((v = b.getAttribute('data-edit'))) return S.byId[v] && openEditor('main', S.byId[v], null);
     if ((v = b.getAttribute('data-add-sub'))) return S.byId[v] && openEditor('sub', null, S.byId[v]);
@@ -456,6 +524,7 @@
       enquiry_only: editing ? !!item.enquiry_only : false,
       is_export: editing ? !!item.is_export : false,
       emoji: editing ? item.emoji : null,
+      is_hidden: editing ? !!item.is_hidden : false,
       file: null, objUrl: null, removed: false
     };
     var currentUrl = editing ? item.image_url : null;
@@ -512,6 +581,13 @@
           '<small>For made-to-order items like wedding cakes: the app hides the price and Add to cart and shows “Send an enquiry” and WhatsApp instead. You agree the design and send an invoice on WhatsApp; the customer pays by bank transfer. Enquiries appear under Requests.</small></div>' +
           '<button type="button" class="pp-switch" role="switch" aria-checked="' + draft.enquiry_only + '" data-enquiry aria-label="Enquiry only"><i></i></button></div>'
         : '') +
+      // Hide from customers (whole branch): only once supabase/hide-and-payments.sql has run.
+      (hasHidden ?
+        '<div class="pp-avail" style="border:1.5px solid #D5D5DD"><div><b>Hide from customers</b>' +
+          '<small>' + esc(HIDE_HELP) + '</small>' +
+          (!isMain && hiddenWhy(parent) ? '<small style="display:block;margin-top:4px;color:var(--amber);font-weight:700">“' + esc(parent.name) + '” is hidden, so this is hidden from customers too.</small>' : '') + '</div>' +
+          '<button type="button" class="pp-switch" role="switch" aria-checked="' + draft.is_hidden + '" data-hidden-sw aria-label="Hide from customers"><i></i></button></div>'
+        : '<p class="cg-help" style="margin:0">To hide categories from customers, run supabase/hide-and-payments.sql in Supabase first.</p>') +
       '<div class="field"><span class="cg-lbl">How it looks in the app</span><div class="cg-mini" data-mini></div></div>' +
       (isMain ? '<p class="cg-help" style="margin:0">This photo is also used for the category’s card in the “Shop” section of uangelfoods.com.</p>' : '') +
       '<button type="submit" hidden aria-hidden="true" tabindex="-1"></button>';
@@ -522,6 +598,8 @@
     if (enqSw) enqSw.addEventListener('click', function () { draft.enquiry_only = !draft.enquiry_only; enqSw.setAttribute('aria-checked', String(draft.enquiry_only)); });
     var expSw = $('[data-export]');
     if (expSw) expSw.addEventListener('click', function () { draft.is_export = !draft.is_export; expSw.setAttribute('aria-checked', String(draft.is_export)); });
+    var hidSw = $('[data-hidden-sw]');
+    if (hidSw) hidSw.addEventListener('click', function () { draft.is_hidden = !draft.is_hidden; hidSw.setAttribute('aria-checked', String(draft.is_hidden)); });
 
     function photoSrc() { return draft.objUrl || (!draft.removed ? currentUrl : null); }
     function ring() { return isMain ? draft.color : colorOf(parent); }
@@ -645,6 +723,7 @@
         } catch (e) { draft.upload = null; Admin.toast('Photo upload failed: ' + errMsg(e), 'error'); return; }   // next Save tries again
 
         var payload = { name: name, description: draft.description.trim() || null, image_url: imageUrl };
+        if (hasHidden) payload.is_hidden = !!draft.is_hidden;
         if (isMain) {
           payload.color = draft.color;
           payload.kind = draft.kind;

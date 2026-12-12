@@ -64,6 +64,15 @@
 .cg-pill.shop { background: var(--green-soft); color: var(--green); }
 .cg-pill.svc { background: var(--purple-soft); color: var(--purple); }
 .cg-pill.warn { background: var(--amber-soft); color: var(--amber); }
+.cg-pill.hid { background: #E4E4EA; color: #4A4B57; display: inline-block; }
+/* Hidden from customers: muted look (the eye button and Edit stay fully visible). */
+.cg-row.cg-is-hidden > .cg-ring, .cg-row.cg-is-hidden > .cg-info h3, .cg-row.cg-is-hidden > .cg-info small { opacity: .55; }
+.cg-row.cg-is-hidden > .cg-ring { filter: grayscale(.7); }
+.cg-sub.cg-is-hidden { background: var(--line-2); }
+.cg-sub.cg-is-hidden .cg-sub-img { opacity: .5; filter: grayscale(.7); }
+.cg-tree-row.cg-is-hidden > b, .cg-tree-sec.cg-is-hidden > span { opacity: .6; }
+.cg-hid-tag { color: #4A4B57 !important; }
+.cg-icon.cg-eye-off { color: var(--amber); border-color: var(--amber); background: var(--amber-soft); }
 
 .cg-acts { display: flex; align-items: center; gap: 6px; }
 .cg-icon {

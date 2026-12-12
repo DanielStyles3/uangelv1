@@ -248,6 +248,10 @@
           '<div class="rq-quote"><div class="pp-money"><span aria-hidden="true">₦</span><input id="rq-quote" class="input" inputmode="decimal" autocomplete="off" placeholder="Amount you quoted" value="' + (r.quote_amount != null ? esc(String(Number(r.quote_amount))) : '') + '"></div>' +
           '<button type="button" class="btn btn-ghost btn-sm" data-save-quote>Save quote</button></div>' +
           '<span class="rq-cmp" data-cmp></span></div>' +
+        '<div class="field"><span class="cg-lbl">Payments received</span>' +
+          '<div data-pays>' + paysHtml() + '</div>' +
+          (typeof A.openRecordPayment === 'function' ? '<button type="button" class="btn btn-ghost btn-sm" data-record-pay style="align-self:flex-start">' + I.money + 'Record payment</button>' : '') +
+          '<span class="cg-help">Money paid straight into the bank account, in cash or by POS for this request.</span></div>' +
         '<div class="field"><label class="cg-lbl" for="rq-note">Notes for the team</label>' +
           '<textarea id="rq-note" class="textarea" rows="2" maxlength="2000" placeholder="e.g. Called, wants a tasting on Saturday"></textarea>' +
           '<button type="button" class="btn btn-ghost btn-sm" data-add-note style="align-self:flex-start">Add note</button>' +
@@ -258,6 +262,32 @@
       actions.push({ label: 'Close', variant: 'ghost', onClick: function (close) { close(); } });
       if (st && st.next) actions.push({ label: st.nextLabel, variant: 'primary', onClick: function () { change(st.next); } });
       m.setActions(actions);
+    }
+
+    // Payments recorded outside the app for this request (public.offline_payments).
+    var pays = null, paysErr = null;
+    var PAY_METHODS = { bank_transfer: 'Bank transfer', cash: 'Cash', pos: 'POS', other: 'Other' };
+    function paysHtml() {
+      if (paysErr) return '<p class="cg-help">' + esc(paysErr) + '</p>';
+      if (pays === null) return A.skeletonBlocks(1, 'line');
+      if (!pays.length) return '<p class="cg-help" style="margin:0">Nothing recorded yet.</p>';
+      var sum = pays.reduce(function (s, x) { return s + (Number(x.amount) || 0); }, 0);
+      var quote = Number(r.quote_amount) || 0;
+      return '<div class="rq-note"><b>' + esc(A.formatNaira(sum)) + ' received</b>' +
+          (quote ? ' <span class="cg-help">of ' + esc(A.formatNaira(quote)) + ' quoted' + (sum < quote ? ' · ' + esc(A.formatNaira(quote - sum)) + ' still to pay' : '') + '</span>' : '') + '</div>' +
+        pays.map(function (x) {
+          return '<div class="rq-note" style="display:flex;gap:10px;align-items:center">' +
+            (x.proof_url ? '<a href="' + esc(x.proof_url) + '" target="_blank" rel="noopener" title="Open proof of payment"><img src="' + esc(x.proof_url) + '" alt="Proof of payment" loading="lazy" style="width:40px;height:40px;object-fit:cover;border-radius:8px;display:block"></a>' : '') +
+            '<div style="min-width:0">' + esc(A.formatNaira(x.amount)) + ' · ' + esc(PAY_METHODS[x.method] || x.method) + ' · ' + esc(A.formatDate(x.received_on)) +
+              (x.reference || x.note ? '<small>' + esc([x.reference ? 'Ref: ' + x.reference : '', x.note].filter(Boolean).join(' · ')) + '</small>' : '') + '</div></div>';
+        }).join('');
+    }
+    async function loadPays() {
+      var res = await A.sb.from('offline_payments').select('*').eq('request_id', r.id).order('received_on', { ascending: false }).order('created_at', { ascending: false });
+      if (res.error) { pays = []; paysErr = /offline_payments|does not exist|schema cache|42P01/i.test(A.errMessage(res.error) + ' ' + (res.error.code || '')) ? 'Run supabase/hide-and-payments.sql in Supabase to record payments.' : A.errMessage(res.error); }
+      else { pays = res.data || []; paysErr = null; }
+      var box = body.querySelector('[data-pays]');
+      if (box && m.isOpen()) box.innerHTML = paysHtml();
     }
 
     function notesHtml() {
@@ -297,6 +327,16 @@
     body.addEventListener('click', async function (e) {
       var b = e.target.closest('[data-set]');
       if (b && !b.disabled) { change(b.getAttribute('data-set')); return; }
+
+      if (e.target.closest('[data-record-pay]')) {
+        A.openRecordPayment({
+          request: r, customer: r.user_id || null,
+          amount: r.quote_amount != null && Number(r.quote_amount) > 0 ? Number(r.quote_amount) : null,
+          payer: r.full_name || '',
+          onSaved: function () { loadPays(); }
+        });
+        return;
+      }
 
       if (e.target.closest('[data-save-quote]')) {
         var btn = e.target.closest('[data-save-quote]'), raw = body.querySelector('#rq-quote').value.replace(/[,\s₦]/g, '');
@@ -347,6 +387,7 @@
 
     paint();
     loadNotes();
+    loadPays();
   }
 
   /* ---------------- Page ---------------- */

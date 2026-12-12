@@ -58,7 +58,9 @@
     var menuQuery = function (cols) { return fetchAll(function () { return sb.from('menu').select(cols).order('name'); }).then(function (rows) { usedCols = cols; return rows; }); };
     var usedCols = MENU_COLS;
     var r = await Promise.all([
-      fetchAll(function () { return sb.from('categories').select('id,name,parent_id,color,image_url,sort_order,kind').order('sort_order', { ascending: true }).order('name'); }),
+      // is_hidden comes with supabase/hide-and-payments.sql; before that, nothing is hidden.
+      fetchAll(function () { return sb.from('categories').select('id,name,parent_id,color,image_url,sort_order,kind,is_hidden').order('sort_order', { ascending: true }).order('name'); })
+        .catch(function () { return fetchAll(function () { return sb.from('categories').select('id,name,parent_id,color,image_url,sort_order,kind').order('sort_order', { ascending: true }).order('name'); }); }),
       // Works before product-tools.sql (no sale/stock/badges…) and before schema.sql adds is_available.
       menuQuery(MENU_COLS).catch(function (e) {
         if (missingToolCols(e)) return menuQuery(BASE_COLS).catch(function (e2) { if (missingColumn(e2)) return menuQuery(BASE_COLS.replace(',is_available', '')); throw e2; });
@@ -151,6 +153,11 @@
   /** The top category of a branch (any depth: Local Market › Fruits & Vegetables › Fruits › Bananas). */
   function rootCat(c) { for (var i = 0; c && c.parent_id && i < 10; i++) c = S.catById[c.parent_id] || null; return c || null; }
   function mainOf(p) { return rootCat(subOf(p)); }
+  /** True when the category or any category it sits in is hidden from customers (categories.is_hidden). */
+  function catHidden(id) {
+    for (var c = id && S.catById[id], i = 0; c && i < 12; i++, c = c.parent_id && S.catById[c.parent_id]) if (c.is_hidden) return true;
+    return false;
+  }
   /** Every category inside a main one, depth-first in display order: [{ c, depth }] (depth 1 = subcategory). */
   function branchOf(mainId) {
     var out = [];
@@ -482,7 +489,8 @@
       '<div class="pp-body"><b>' + esc(p.name) + '</b>' +
         (p.is_campaign
           ? '<small style="color:#C8102E;font-weight:700">Christmas pre-order · no delivery</small>'
-          : '<small>' + esc(main ? main.name : 'No category') + (sub && sub.parent_id ? ' › ' + esc(sub.name) : '') + '</small>') +
+          : '<small>' + esc(main ? main.name : 'No category') + (sub && sub.parent_id ? ' › ' + esc(sub.name) : '') +
+              (catHidden(p.category_id) ? ' <span class="pp-tag" style="position:static;display:inline-block;background:#E4E4EA;color:#4A4B57" title="Its category (or one it sits in) is hidden, so customers can’t see this product">Hidden</span>' : '') + '</small>') +
         (shop && p.badges && p.badges.length ? '<div class="pp-bdgs">' + p.badges.map(function (b) { return '<span>' + esc(b) + '</span>'; }).join('') + '</div>' : '') +
         '<div class="pp-row"><span class="pp-price">' + (p.hide_price ? 'Price on request'
           : sale ? '<s>' + esc(naira(p.price)) + '</s> ' + esc(naira(p.sale_price)) : esc(naira(p.price))) + '</span><span class="pp-sold">' + n + ' sold · 30d</span></div>' +

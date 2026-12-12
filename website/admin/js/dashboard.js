@@ -73,6 +73,7 @@
         '<div class="db-attn" data-attn>' + A.skeletonBlocks(4, 'db-sk-task') + '</div></section>' +
 
       '<section class="db-kpis" aria-label="Key numbers, ' + esc(periodName) + '" data-kpis>' + A.skeletonBlocks(4, 'db-sk-kpi') + '</section>' +
+      '<div data-offline hidden></div>' +
 
       '<div class="db-row">' +
         '<section class="card db-card" aria-labelledby="db-trend-h"><div class="db-card-h"><h2 id="db-trend-h">Sales ' + (days === 1 ? 'by hour today' : 'per day') + '</h2>' +
@@ -118,6 +119,7 @@
     await Promise.all([
       loadAttention(el.querySelector('[data-attn]')),
       loadSales(el, days, curStart, prevStart, prevLabel),
+      loadOffline(el.querySelector('[data-offline]')),
       loadItems(el, curStart),
       loadHeat(el.querySelector('[data-heat]'), heatStart)
     ]);
@@ -226,6 +228,23 @@
       trendBox.innerHTML = '';
     }
   }
+  /* Money recorded on the Payments page that isn't linked to an order (order-linked payments mark
+   * the order paid, so they're already in "Sales (paid)"). This calendar month, Lagos time. */
+  async function loadOffline(box) {
+    if (!box) return;
+    try {
+      var month = A.lagosDateKey(new Date()).slice(0, 7) + '-01';
+      var res = await A.sb.from('offline_payments').select('amount').is('order_id', null).gte('received_on', month).limit(5000);
+      if (res.error) { box.hidden = true; return; }   // table not there yet (supabase/hide-and-payments.sql)
+      var rows = res.data || [];
+      var sum = rows.reduce(function (s, x) { return s + (Number(x.amount) || 0); }, 0);
+      box.hidden = false;
+      box.innerHTML = '<p class="pp-note" style="margin:-4px 0 16px">' +
+        '<button type="button" class="link-btn" data-go="payments" style="font-weight:700">Paid outside the app (this month): ' + esc(A.formatNaira(sum)) + '</button>' +
+        ' · ' + A.formatNumber(rows.length) + ' payment' + (rows.length === 1 ? '' : 's') + ' not linked to an order (catering, events, other). Not included in Sales above.</p>';
+    } catch (e) { box.hidden = true; }
+  }
+
   function kpi(label, value, d, sub) {
     return '<div class="card db-kpi"><span class="db-kpi-l">' + esc(label) + '</span><div class="db-kpi-v">' + esc(value) + '</div>' +
       '<div class="db-kpi-d">' + d + '<small>' + esc(sub) + '</small></div></div>';
