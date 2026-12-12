@@ -64,6 +64,8 @@ export interface Category {
     enquiry_only?: boolean;
     /** Export (and everything inside it): products go on the export list for a quote, not in the cart. */
     is_export?: boolean;
+    /** Hidden by the admin (with everything inside it): left out of the app. */
+    is_hidden?: boolean;
     created_at: string;
 }
 

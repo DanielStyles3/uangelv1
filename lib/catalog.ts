@@ -1,4 +1,4 @@
-import { getHomeProducts, HomeProduct, OPTION_GROUP_COLUMNS } from "@/lib/api";
+import { getHomeProducts, hiddenCategoryIds, HomeProduct, OPTION_GROUP_COLUMNS } from "@/lib/api";
 import { warmAppConfig } from "@/lib/appConfig";
 import { emitShopChange, getCached, warm } from "@/lib/dataCache";
 import { prefetchThumbs } from "@/lib/images";
@@ -48,7 +48,11 @@ export const loadCatalog = async (): Promise<Catalog> => {
         loadAllOptionGroups(),
     ]);
     if (cats.error) throw new Error(cats.error.message);
-    const categories = ((cats.data ?? []) as unknown as (Category & { menu: { count: number }[] })[])
+    // Leave out categories the admin hid, and everything inside them (admins can still read them).
+    const rows = (cats.data ?? []) as unknown as (Category & { menu: { count: number }[] })[];
+    const hidden = hiddenCategoryIds(rows);
+    const categories = rows
+        .filter((c) => !hidden.has(c.id))
         .map(({ menu, ...c }) => ({ ...c, product_count: menu?.[0]?.count ?? 0 }));
 
     // Choices per product; only trusted when the query worked (otherwise the page fetches its own).

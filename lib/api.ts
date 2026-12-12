@@ -302,7 +302,8 @@ export const getExtraCategoryLinks = async (): Promise<ExtraCategoryLink[]> => {
 
 /** Search a category and all its descendants, or the entire shop. */
 export const getMenu = async ({ category, query, limit }: GetMenuParams): Promise<MenuItem[]> => {
-    const ids = category ? [...descendantIds(await getCategoryTree(), category)] : undefined;
+    const tree = await getCategoryTree();
+    const ids = category ? [...descendantIds(tree, category)] : undefined;
     // Products filed elsewhere that are also shown in this category (or one inside it).
     const extra = ids ? [...new Set((await getExtraCategoryLinks()).filter((l) => ids.includes(l.category_id)).map((l) => l.menu_id))] : [];
     const rows = await readMenuPages((count) => {
@@ -312,7 +313,9 @@ export const getMenu = async ({ category, query, limit }: GetMenuParams): Promis
         if (query) request = request.ilike('name', `%${query.replace(/[%_]/g, '\\$&')}%`);
         return request;
     }, limit ? Number(limit) : undefined);
-    return rememberProducts(rows.map(withFallbackPhoto));
+    const hidden = tree.hidden;
+    const visible = hidden?.size ? rows.filter((r) => !r.category_id || !hidden.has(r.category_id)) : rows;
+    return rememberProducts(visible.map(withFallbackPhoto));
 }
 
 /**
@@ -370,9 +373,10 @@ export const getHomeProducts = async (): Promise<HomeProduct[]> => {
         getExtraCategoryLinks(),
     ]);
     const extras = new Map<string, string[]>();
-    for (const l of links) extras.set(l.menu_id, [...(extras.get(l.menu_id) ?? []), l.category_id]);
+    const hidden = tree.hidden ?? new Set<string>();
+    for (const l of links) if (!hidden.has(l.category_id)) extras.set(l.menu_id, [...(extras.get(l.menu_id) ?? []), l.category_id]);
 
-    return rememberProducts(rows.map((item) => {
+    return rememberProducts(rows.filter((r) => !r.category_id || !hidden.has(r.category_id)).map((item) => {
         const main = rootId(tree, item.category_id);
         const extra = (extras.get(item.id) ?? []).filter((c) => c !== item.category_id);
         return {
@@ -390,7 +394,24 @@ export const getHomeProducts = async (): Promise<HomeProduct[]> => {
 // ---------------------------------------------------------------------------
 // The category tree (id → parent), for any-depth lookups. Small, so fetched whole.
 // ---------------------------------------------------------------------------
-type Tree = Map<string, string | null>;
+type Tree = Map<string, string | null> & { hidden?: Set<string> };
+
+/**
+ * Categories the admin hid (Admin › Categories › Hide from customers) and everything inside them.
+ * The server already keeps these from customers; admins can still read them (for the admin site),
+ * so the app leaves them out itself too, for admins signed in to the app.
+ */
+export const hiddenCategoryIds = (rows: { id: string; parent_id: string | null; is_hidden?: boolean | null }[]): Set<string> => {
+    const out = new Set(rows.filter((r) => r.is_hidden).map((r) => r.id));
+    if (!out.size) return out;
+    let grew = true;
+    while (grew) {
+        grew = false;
+        for (const r of rows) if (r.parent_id && out.has(r.parent_id) && !out.has(r.id)) { out.add(r.id); grew = true; }
+    }
+    return out;
+};
+
 let treeRequest: Promise<Tree> | null = null;
 let treeAt = 0;
 const getCategoryTree = (): Promise<Tree> => {
@@ -398,8 +419,11 @@ const getCategoryTree = (): Promise<Tree> => {
     if (!treeRequest || Date.now() - treeAt > 60_000) {
         treeAt = Date.now();
         treeRequest = (async () => {
-            const rows = unwrap(await supabase.from('categories').select('id, parent_id')) as { id: string; parent_id: string | null }[];
-            return new Map(rows.map((r) => [r.id, r.parent_id]));
+            // '*' so this keeps working on a database without the is_hidden column.
+            const rows = unwrap(await supabase.from('categories').select('*')) as { id: string; parent_id: string | null; is_hidden?: boolean | null }[];
+            const tree: Tree = new Map(rows.map((r) => [r.id, r.parent_id]));
+            tree.hidden = hiddenCategoryIds(rows);
+            return tree;
         })();
         treeRequest.catch(() => { treeRequest = null; });
     }
@@ -530,8 +554,9 @@ export const getCategories = async (): Promise<Category[]> => {
     const list = unwrap(
         await supabase.from('categories').select(CATEGORY_COLUMNS).is('parent_id', null).order('sort_order')
     ) as Category[];
-    list.forEach(rememberCategory);
-    return list;
+    const visible = list.filter((c) => !c.is_hidden);
+    visible.forEach(rememberCategory);
+    return visible;
 }
 
 export const getCategory = async ({ id }: { id: string }): Promise<Category> => {
@@ -542,20 +567,23 @@ export const getCategory = async ({ id }: { id: string }): Promise<Category> => 
 
 /** Subcategories of a main category, each with how many products it has. */
 export const getSubcategories = async ({ parentId }: { parentId: string }): Promise<SubcategoryWithCount[]> => {
-    const rows = unwrap(
+    const all = unwrap(
         await supabase
             .from('categories')
             .select(`${CATEGORY_COLUMNS}, menu (count)`)
             .eq('parent_id', parentId)
             .order('sort_order')
     ) as unknown as (Category & { menu: { count: number }[] })[];
+    const rows = all.filter((r) => !r.is_hidden);
 
     // How many options sit under each one (e.g. Catering › Events › Wedding Parties).
     const ids = rows.map((r) => r.id);
     const childCount: Record<string, number> = {};
     if (ids.length) {
-        const { data } = await supabase.from('categories').select('parent_id').in('parent_id', ids);
-        (data ?? []).forEach((c: { parent_id: string }) => { childCount[c.parent_id] = (childCount[c.parent_id] ?? 0) + 1; });
+        const { data } = await supabase.from('categories').select('*').in('parent_id', ids);
+        (data ?? []).forEach((c: { parent_id: string; is_hidden?: boolean | null }) => {
+            if (!c.is_hidden) childCount[c.parent_id] = (childCount[c.parent_id] ?? 0) + 1;
+        });
     }
 
     return rows.map(({ menu, ...category }) => ({
