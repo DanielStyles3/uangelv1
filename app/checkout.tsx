@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Redirect, useLocalSearchParams } from "expo-router";
+import { Redirect } from "expo-router";
 import cn from "clsx";
 
 import CustomHeader from "@/components/CustomHeader";
@@ -23,12 +23,9 @@ import { riseIn } from "@/lib/motion";
 import { F, Palette, ThemeScope, shadowFor, useTheme, useThemedStyles } from "@/lib/theme";
 import { useCartStore } from "@/store/cart.store";
 import useAuthStore from "@/store/auth.store";
-import { CheckoutPaymentMethod, DeliveryPlan } from "@/type";
+import { DeliveryPlan } from "@/type";
 
 import { notify } from "@/lib/notice";
-import {
-    approxIn, GIFT_CURRENCIES, GIFT_NAME_MAX, GIFT_NOTE_MAX, GiftCurrency, peekGiftIntent, setGiftIntent, setOrderGift, useGifting,
-} from "@/lib/growth";
 
 /** Palette-based styles (light values unchanged from the original light-only screen). */
 const makeStyles = (p: Palette) => StyleSheet.create({
@@ -125,17 +122,6 @@ function CheckoutScreen() {
     // Admin › App settings: whether Pay on delivery is offered, and any extra checkout questions.
     const cfg = useAppConfig();
     const [extra, setExtra] = useState<FormAnswers>({});
-    // Send food home: delivered to someone else (a family member in Nigeria), paid by card here.
-    // Hidden when the admin switches gifting off (site_settings 'gifting') or before it's set up.
-    const gifting = useGifting();
-    const { gift: giftParam } = useLocalSearchParams<{ gift?: string }>();
-    const [asGift, setAsGift] = useState(() => giftParam === '1' || peekGiftIntent());
-    useEffect(() => { setGiftIntent(false); }, []);   // Home's "Send food home" card: used once
-    const [gift, setGift] = useState({
-        name: '', phone: '', address: '', landmark: '', city: '', state: '', note: '',
-        from: user?.name ?? '',
-    });
-    const [currency, setCurrency] = useState<GiftCurrency>('NGN');
 
     if (!isAuthenticated) return <Redirect href="/sign-in" />;
     if (items.length === 0 && !isSubmitting) return <Redirect href="/cart" />;
@@ -145,12 +131,6 @@ function CheckoutScreen() {
     const deliveryFee = mixed ? (split ? quote!.split : quote!.together) : standardFee;
     const subtotal = getTotalPrice();
     const total = subtotal + deliveryFee;
-    const showGiftToggle = !!gifting && !givingOnly;
-    const isGift = showGiftToggle && asGift;
-    const giftCurrencies = GIFT_CURRENCIES.filter((c) => c.code === 'NGN' || !!gifting?.rates[c.code as Exclude<GiftCurrency, 'NGN'>]);
-    const approxTotal = isGift ? approxIn(total, currency, gifting) : null;
-    const setG = (key: keyof typeof gift, max?: number) => (value: string) =>
-        setGift((prev) => ({ ...prev, [key]: max ? value.slice(0, max) : value }));
     const extraQuestions = givingOnly ? [] : cfg.checkoutQuestions;
     // Every order is paid in full through Paystack (the server works out the real amounts).
     const payNow = total;
@@ -159,27 +139,16 @@ function CheckoutScreen() {
 
     const submit = async () => {
         if (submitting.current) return;
-        // A gift goes to the recipient's address and phone instead of the buyer's.
-        const src = isGift ? gift : form;
-        const address = src.address.trim();
-        const city = src.city.trim();
-        const phone = normalizeNigerianPhone(src.phone);
+        const address = form.address.trim();
+        const city = form.city.trim();
+        const phone = normalizeNigerianPhone(form.phone);
 
-        if (isGift && !gift.name.trim()) return notify('Who is it for?', 'Please enter the name of the person receiving the food.');
-        if (!givingOnly && (!address || !city || !src.state)) {
-            return notify('Delivery address', isGift
-                ? 'Please enter their street address, city/area and state.'
-                : 'Please enter your street address, city/area and state.');
-        }
-        if (!phone) {
-            return notify('Phone number', isGift
-                ? 'Please enter their Nigerian phone number, e.g. 0803 123 4567. The rider calls this number.'
-                : 'Please enter a valid Nigerian phone number, e.g. 0803 123 4567.');
-        }
+        if (!givingOnly && (!address || !city || !form.state)) return notify('Delivery address', 'Please enter your street address, city/area and state.');
+        if (!phone) return notify('Phone number', 'Please enter a valid Nigerian phone number, e.g. 0803 123 4567.');
         const missingQ = firstMissing(extraQuestions, extra);
         if (missingQ) return notify('One more thing', `Please answer: ${missingQ.question}`);
 
-        const landmark = src.landmark.trim();
+        const landmark = form.landmark.trim();
 
         submitting.current = true;
         setIsSubmitting(true);
@@ -199,7 +168,7 @@ function CheckoutScreen() {
                     items,
                     address: landmark ? `${address} (Landmark: ${landmark})` : address,
                     city,
-                    state: src.state,
+                    state: form.state,
                     phone,
                     note: form.note.trim() || undefined,
                     paymentMethod: 'paystack',
@@ -210,18 +179,7 @@ function CheckoutScreen() {
             const extraAnswers = answersForSave(extraQuestions, extra);
             if (extraAnswers.length) await saveOrderAnswers(orderId, extraAnswers).catch((e) => console.log('order answers', e));
 
-            // Mark it as a gift (who it's for, from, the note). The order is already placed: if this
-            // fails, carry on to payment and let the customer know to tell us on WhatsApp.
-            if (isGift) {
-                try {
-                    await setOrderGift(orderId, { recipient: gift.name, from: gift.from, note: gift.note, currency });
-                } catch (e) {
-                    console.log('set order gift failed', e);
-                    notify('Gift note not saved', `Your order will still be delivered to ${gift.name.trim()}. If you'd like us to add your note, message us on WhatsApp after paying.`);
-                }
-            }
-
-            if (!givingOnly && !isGift && saveAddress && user) {
+            if (!givingOnly && saveAddress && user) {
                 // Best effort: the order is already placed even if this fails.
                 try {
                     // Saves to Delivery address only; the personal phone (Personal details) is left alone.
@@ -251,30 +209,6 @@ function CheckoutScreen() {
             <KeyboardAvoidingView className="flex-1" behavior="padding">
                 <ScrollView contentContainerClassName="px-5 pt-5 pb-16 gap-6" keyboardShouldPersistTaps="handled">
                     <CustomHeader title="Checkout" showSearch={false} />
-
-                    {/* Send food home: deliver to me, or to someone else as a gift */}
-                    {showGiftToggle && (
-                        <View style={{ marginTop: -8, flexDirection: 'row', gap: 6, backgroundColor: p.dark ? p.field : '#F3EEEA', borderRadius: 18, padding: 4 }}>
-                            {([[false, 'Deliver to me', 'home-outline'], [true, 'Send as a gift', 'gift-outline']] as const).map(([value, label, icon]) => {
-                                const on = isGift === value;
-                                return (
-                                    <TouchableOpacity
-                                        key={label}
-                                        onPress={() => setAsGift(value)}
-                                        accessibilityRole="radio"
-                                        accessibilityState={{ checked: on }}
-                                        style={{
-                                            flex: 1, height: 44, borderRadius: 14, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center',
-                                            backgroundColor: on ? (p.dark ? p.card : '#fff') : 'transparent', ...(on ? shadowFor(p) : null),
-                                        }}
-                                    >
-                                        <Ionicons name={icon} size={17} color={on ? p.orange : p.muted} />
-                                        <Text style={{ fontFamily: 'Quicksand-Bold', fontSize: 14, color: on ? p.text : p.muted }}>{label}</Text>
-                                    </TouchableOpacity>
-                                );
-                            })}
-                        </View>
-                    )}
 
                     {givingOnly ? (
                         <View className="gap-5 -mt-4">
@@ -375,117 +309,8 @@ function CheckoutScreen() {
                                 <Text className="body-regular text-gray-200" style={s.body}>So we can tag and thank you when we share photos from the giving.</Text>
                             </View>
                         </View>
-                    ) : isGift ? (
-                    <Animated.View entering={riseIn(1)} style={[s.card, { gap: 18 }]}>
-                        <View style={{ gap: 4 }}>
-                            <Text style={s.h2}>Who is it for?</Text>
-                            <Text className="body-regular text-gray-200" style={s.body}>We deliver to them in Nigeria. They don&apos;t pay anything.</Text>
-                        </View>
-                        <CustomInput
-                            label="Their name"
-                            placeholder="e.g. Mama Ada"
-                            value={gift.name}
-                            onChangeText={setG('name', GIFT_NAME_MAX)}
-                            autoCapitalize="words"
-                        />
-                        <CustomInput
-                            label="Their phone (the rider calls this number)"
-                            placeholder="0803 123 4567"
-                            value={gift.phone}
-                            onChangeText={setG('phone')}
-                            keyboardType="phone-pad"
-                        />
-                        <CustomInput
-                            label="Their street address"
-                            placeholder="e.g. 12 Admiralty Way"
-                            value={gift.address}
-                            onChangeText={setG('address')}
-                            autoCapitalize="words"
-                        />
-                        <CustomInput
-                            label="Landmark (optional)"
-                            placeholder="e.g. Opposite Mega Plaza"
-                            value={gift.landmark}
-                            onChangeText={setG('landmark')}
-                            autoCapitalize="sentences"
-                        />
-                        <CustomInput
-                            label="City / Area"
-                            placeholder="e.g. Lekki"
-                            value={gift.city}
-                            onChangeText={setG('city')}
-                            autoCapitalize="words"
-                        />
-                        <StatePicker value={gift.state} onChange={setG('state')} />
-                        <CustomInput
-                            label="From (optional)"
-                            placeholder="Your name, e.g. Chidi in London"
-                            value={gift.from}
-                            onChangeText={setG('from', GIFT_NAME_MAX)}
-                            autoCapitalize="words"
-                        />
-                        <View style={{ gap: 8 }}>
-                            <Text className="paragraph-bold text-dark-100" style={s.ink}>A note for them (optional)</Text>
-                            <TextInput
-                                value={gift.note}
-                                onChangeText={setG('note', GIFT_NOTE_MAX)}
-                                placeholder="e.g. Happy birthday Mum! Enjoy, with love from all of us."
-                                placeholderTextColor={p.dark ? p.faint : '#A0A0AB'}
-                                multiline
-                                maxLength={GIFT_NOTE_MAX}
-                                textAlignVertical="top"
-                                autoCapitalize="sentences"
-                                style={{
-                                    minHeight: 96, borderWidth: 1.5, borderColor: p.dark ? p.line : '#E4E4EA', borderRadius: 18, padding: 14,
-                                    backgroundColor: p.dark ? p.field : '#FAFAFB', fontFamily: 'Quicksand-Medium', fontSize: 15, lineHeight: 21, color: p.text,
-                                }}
-                                accessibilityLabel="A note for them"
-                            />
-                            <Text style={{ alignSelf: 'flex-end', fontFamily: 'Quicksand-SemiBold', fontSize: 12, color: p.dark ? p.faint : '#A0A0AB' }}>
-                                {gift.note.length}/{GIFT_NOTE_MAX}
-                            </Text>
-                        </View>
-                        <CustomInput
-                            label="Note for the rider (optional)"
-                            placeholder="Gate code, best time to call, etc."
-                            value={form.note}
-                            onChangeText={set('note')}
-                            autoCapitalize="sentences"
-                            multiline
-                        />
-                        {giftCurrencies.length > 1 && (
-                            <View style={{ gap: 10 }}>
-                                <Text className="paragraph-bold text-dark-100" style={s.ink}>Show prices in</Text>
-                                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                                    {giftCurrencies.map((c) => {
-                                        const on = currency === c.code;
-                                        return (
-                                            <TouchableOpacity
-                                                key={c.code}
-                                                onPress={() => setCurrency(c.code)}
-                                                accessibilityRole="radio"
-                                                accessibilityState={{ checked: on }}
-                                                style={{
-                                                    paddingHorizontal: 14, height: 38, borderRadius: 999, justifyContent: 'center',
-                                                    borderWidth: 1.5, borderColor: on ? p.orange : (p.dark ? p.line : '#E4E4EA'), backgroundColor: on ? (p.dark ? p.orangeSoft : '#FFF4EE') : p.card,
-                                                }}
-                                            >
-                                                <Text style={{ fontFamily: 'Quicksand-Bold', fontSize: 13.5, color: on ? p.orangeText : p.text }}>
-                                                    {c.symbol} {c.code === 'NGN' ? 'Naira' : c.code}
-                                                </Text>
-                                            </TouchableOpacity>
-                                        );
-                                    })}
-                                </View>
-                            </View>
-                        )}
-                        <View style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start', padding: 12, borderRadius: 14, backgroundColor: p.dark ? p.greenSoft : '#EAF7F0' }}>
-                            <Ionicons name="card-outline" size={17} color={p.dark ? p.green : '#2F9B65'} />
-                            <Text style={{ flex: 1, fontFamily: 'Quicksand-SemiBold', fontSize: 13, lineHeight: 18, color: p.dark ? p.green : '#1F7A4D' }}>{gifting?.note}</Text>
-                        </View>
-                    </Animated.View>
                     ) : (
-                    <Animated.View entering={riseIn(1)} style={[s.card, { gap: 18, marginTop: showGiftToggle ? 0 : -8 }]}>
+                    <Animated.View entering={riseIn(1)} style={[s.card, { gap: 18, marginTop: -8 }]}>
                         <Text style={s.h2}>Delivery address</Text>
                         <CustomInput
                             label="Street address"
@@ -605,15 +430,10 @@ function CheckoutScreen() {
                             labelStyle="base-bold !text-dark-100"
                             valueStyle="base-bold !text-dark-100"
                         />
-                        {approxTotal && feeReady && (
-                            <Text style={{ alignSelf: 'flex-end', fontFamily: 'Quicksand-Bold', fontSize: 14, color: p.orangeText }}>
-                                {approxTotal} <Text style={{ fontFamily: 'Quicksand-Medium', fontSize: 12, color: p.muted }}>(approximate; you pay in naira)</Text>
-                            </Text>
-                        )}
                     </Animated.View>
 
                     <CustomButton
-                        title={feeReady ? (approxTotal ? `Pay ${formatNaira(payNow)} (${approxTotal}) now` : `Pay ${formatNaira(payNow)} now with Paystack`) : 'Pay now with Paystack'}
+                        title={feeReady ? `Pay ${formatNaira(payNow)} now with Paystack` : 'Pay now with Paystack'}
                         isLoading={isSubmitting}
                         onPress={submit}
                     />

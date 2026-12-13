@@ -9,7 +9,7 @@ import Animated from "react-native-reanimated";
 import CartBar from "@/components/CartBar";
 import CartButton from "@/components/CartButton";
 import CustomButton from "@/components/CustomButton";
-import {ImpactLine, RestockDueBanner, SendHomeCard} from "@/components/HomeGrowth";
+import {ImpactLine, RestockDueBanner} from "@/components/HomeGrowth";
 import PromoCarousel, {PromoSlide} from "@/components/PromoCarousel";
 import ProductBadges from "@/components/ProductBadges";
 import ProductImage from "@/components/ProductImage";
@@ -99,6 +99,7 @@ function Home() {
 
   const productCategories = useMemo(() => (categories ?? []).filter((c) => c.kind !== 'service'), [categories]);
   const serviceCategories = useMemo(() => (categories ?? []).filter((c) => c.kind === 'service'), [categories]);
+  const exportCategory = useMemo(() => (categories ?? []).find((c) => c.is_export), [categories]);
 
   // Products arrive best-rated first, so slicing keeps each row's best items.
   const topRated = useMemo(() => (products ?? []).slice(0, TOP_RATED_SIZE), [products]);
@@ -296,8 +297,22 @@ function Home() {
               />
             )}
 
-            {/* Abroad? Send food home (hidden when the admin turns gifting off) */}
-            <SendHomeCard />
+            {/* Export — foodstuff shipped abroad, priced by quote (the admin's Export category) */}
+            {exportCategory && (
+              <Animated.View entering={riseIn(3)}>
+                <ScalePress style={styles.export} onPress={() => openCategory(exportCategory)}
+                  accessibilityRole="button" accessibilityLabel="Export: Nigerian foodstuff shipped worldwide. Shop Export">
+                  <View style={styles.exportGlobe}><Ionicons name="globe-outline" size={84} color="rgba(159,211,247,0.35)" /></View>
+                  <View style={styles.exportTag}><Text style={styles.exportTagText}>EXPORT</Text></View>
+                  <Text style={styles.exportTitle}>Nigerian foodstuff,{'\n'}shipped worldwide</Text>
+                  <Text style={styles.exportBody}>Pick products and pack sizes, send your list, and get a quote with shipping.</Text>
+                  <View style={styles.exportBtn}>
+                    <Text style={styles.exportBtnText}>Shop Export</Text>
+                    <Ionicons name="arrow-forward" size={16} color="#0F3B5F" />
+                  </View>
+                </ScalePress>
+              </Animated.View>
+            )}
 
             {/* Top rated across the whole shop */}
             {topRated.length > 0 && (
@@ -432,6 +447,14 @@ function ProductCard({ item }: { item: HomeProduct }) {
 }
 
 const makeStyles = (p: Palette) => StyleSheet.create({
+  export: { marginTop: 22, borderRadius: 26, padding: 18, gap: 8, overflow: 'hidden', backgroundColor: p.dark ? '#12324D' : '#0F3B5F' },
+  exportGlobe: { position: 'absolute', right: -10, top: -10 },
+  exportTag: { alignSelf: 'flex-start', backgroundColor: ORANGE, borderRadius: 9, paddingHorizontal: 9, paddingVertical: 4 },
+  exportTagText: { fontFamily: F.bold, fontSize: 10.5, letterSpacing: 1, color: '#fff' },
+  exportTitle: { fontFamily: F.hBold, fontSize: 21, lineHeight: 26, color: '#fff' },
+  exportBody: { fontFamily: F.medium, fontSize: 13.5, lineHeight: 19, color: '#D6E9F8', maxWidth: '88%' },
+  exportBtn: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4, backgroundColor: '#fff', borderRadius: 999, paddingHorizontal: 16, paddingVertical: 10 },
+  exportBtnText: { fontFamily: F.bold, fontSize: 14, color: '#0F3B5F' },
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 14 },
   hello: { fontFamily: F.semi, fontSize: 14, color: p.muted },
   area: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 3 },
