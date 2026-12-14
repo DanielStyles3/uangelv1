@@ -99,7 +99,7 @@
 
   async function render(el) {
     el.innerHTML =
-      '<div class="page-head"><div><h1>App settings</h1><p>Change the customer app without a developer: contacts, delivery fees, payment options, Send food home, Impact, wording, forms and help. The app updates within seconds of saving.</p></div>' +
+      '<div class="page-head"><div><h1>App settings</h1><p>Change the customer app without a developer: contacts, delivery fees, payment options, Impact, wording, forms and help. The app updates within seconds of saving.</p></div>' +
         '<div class="actions"><button type="button" class="btn btn-primary" data-save>Save changes</button></div></div>' +
       '<div data-body>' + A.skeletonBlocks(3, 'pr-sk') + '</div>';
 
@@ -246,17 +246,6 @@
           '<div class="pp-two">' + field('campaign.goal', 'Goal (pre-orders)', d.campaign.goal, { mode: 'numeric' }) +
             '<div class="field"><label for="as-end">Ends (Lagos time)</label><div style="display:flex;gap:8px"><input id="as-end" class="input" type="date" data-end-date value="' + esc(end[0]) + '"><input class="input" type="time" data-end-time value="' + esc(end[1]) + '" aria-label="End time"></div></div></div>') +
 
-        card('Send food home', 'Customers abroad order for family in Nigeria: they pay in naira by card and the app shows a rough figure in their currency using these rates.',
-          (gLoaded ? '' : '<p class="cg-warn" style="margin:6px 0">Not set up yet. Run supabase/growth.sql in the Supabase SQL Editor so customers can place gift orders. Saving here stores these settings.</p>') +
-          '<div class="pp-avail"><div><b>Offer “Send food home”</b><small>Switch off to hide gift orders in the app.</small></div>' +
-            '<button type="button" class="pp-switch" role="switch" aria-checked="' + gf.enabled + '" data-gift-on aria-label="Offer Send food home"><i></i></button></div>' +
-          '<div class="field"><span class="cg-lbl">Exchange rates (naira for 1 unit)</span>' +
-            '<div class="pp-two">' + GIFT_CURRENCIES.map(function (c) {
-              return field('gifting.rates.' + c[0], '₦ per 1 ' + c[1], numStr(gf.rates[c[0]]), { attr: 'data-gk', mode: 'decimal', ph: numStr(GIFT_DEFAULTS.rates[c[0]]) });
-            }).join('') + '</div>' +
-            '<span class="cg-help">Only for the rough figure customers see. Update them when the rate moves.</span></div>' +
-          field('gifting.note', 'Note under the price', gf.note, { attr: 'data-gk', long: true, max: 200, where: 'Send food home screen' }),
-          'gifting') +
 
         card('Impact', 'The meals-given page in the app: how many meals each order gives, your goal, the next giveaway and photos from it.',
           (iLoaded ? '' : '<p class="cg-warn" style="margin:6px 0">Not set up yet. Run supabase/growth.sql in the Supabase SQL Editor so the app can count meals. Saving here stores these settings.</p>') +
