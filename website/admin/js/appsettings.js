@@ -29,7 +29,7 @@
   var DEFAULTS = {
     contact: { phone: '0704 905 5555', email: 'info@uangelfoods.com', instagram: 'uangelfoods' },
     delivery: { standardFee: 2000, marketFee: 5000, areaNote: 'We deliver to your door across Lagos.', payOnDelivery: false },
-    campaign: { goal: 10000, endsAt: '2026-12-25T23:59:00+01:00' },
+    campaign: { goal: 10000, endsAt: '2026-12-25T23:59:00+01:00', offlinePacks: 0 },
     texts: {
       charityLine: 'This order helps feed someone in need. U Are An Angel.',
       searchHint: 'Search cakes, drinks, groceries…',
@@ -244,7 +244,9 @@
 
         card('Christmas campaign', 'The pre-order goal and when the campaign ends (it disappears from the app after this).',
           '<div class="pp-two">' + field('campaign.goal', 'Goal (pre-orders)', d.campaign.goal, { mode: 'numeric' }) +
-            '<div class="field"><label for="as-end">Ends (Lagos time)</label><div style="display:flex;gap:8px"><input id="as-end" class="input" type="date" data-end-date value="' + esc(end[0]) + '"><input class="input" type="time" data-end-time value="' + esc(end[1]) + '" aria-label="End time"></div></div></div>') +
+            '<div class="field"><label for="as-end">Ends (Lagos time)</label><div style="display:flex;gap:8px"><input id="as-end" class="input" type="date" data-end-date value="' + esc(end[0]) + '"><input class="input" type="time" data-end-time value="' + esc(end[1]) + '" aria-label="End time"></div></div></div>' +
+          field('campaign.offlinePacks', 'Packs paid outside the app', d.campaign.offlinePacks || 0, { mode: 'numeric' }) +
+          '<p class="cg-help" style="margin:-4px 0 0">People who paid for Christmas food packs directly (bank transfer, cash). This number is added to the “feed someone in need” counter in the app, on top of the packs paid in the app.</p>') +
 
 
         card('Impact', 'The meals-given page in the app: how many meals each order gives, your goal, the next giveaway and photos from it.',
@@ -310,6 +312,7 @@
         var o = d; for (var i = 0; i < path.length - 1; i++) o = o[path[i]];
         var k = path[path.length - 1];
         if (k === 'standardFee' || k === 'marketFee' || k === 'goal') o[k] = Number(String(v).replace(/[^\d.]/g, '')) || 0;
+        else if (k === 'offlinePacks') o[k] = Math.max(0, Math.floor(Number(String(v).replace(/[^\d]/g, '')) || 0));
         else if (k === 'serviceNeeds' || k === 'cakeTiers') o[k] = v.split('\n').map(function (s) { return s.trim(); }).filter(Boolean);
         else if (k === 'cakeGuests') o[k] = v.split(/[,\s]+/).map(Number).filter(function (n) { return n > 0; });
         else o[k] = v;
