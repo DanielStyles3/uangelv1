@@ -20,7 +20,6 @@
     { id: 'all', label: 'All orders' },
     { id: 'fulfil', label: 'To fulfil' },
     { id: 'delivered', label: 'Delivered' },
-    { id: 'gifts', label: 'Gifts' },
     { id: 'awaiting', label: 'Unpaid checkouts' },
     { id: 'cancelled', label: 'Cancelled' }
   ];
