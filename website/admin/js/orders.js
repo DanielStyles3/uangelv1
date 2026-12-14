@@ -65,8 +65,8 @@
     return '<tr class="clickable" tabindex="0" data-id="' + esc(o.id) + '">' +
       '<td class="tc-id"><span class="cell-main mono">#' + esc(A.shortId(o.id)) + '</span></td>' +
       '<td class="nowrap tc-date">' + esc(A.formatDate(o.created_at)) + '<div class="cell-sub">' + esc(A.formatTime(o.created_at)) + '</div></td>' +
-      '<td class="tc-main"><div class="cell-main">' + esc(customerName(o)) + (o.is_gift ? ' ' + giftPill() : '') + '</div><div class="cell-sub">' +
-        esc([o.is_gift && o.gift_recipient_name ? 'For ' + o.gift_recipient_name : '', p && p.email !== customerName(o) ? p.email : '', o.phone, o.city].filter(Boolean).join(' \u00B7 ')) + '</div></td>' +
+      '<td class="tc-main"><div class="cell-main">' + esc(customerName(o)) + '</div><div class="cell-sub">' +
+        esc([p && p.email !== customerName(o) ? p.email : '', o.phone, o.city].filter(Boolean).join(' \u00B7 ')) + '</div></td>' +
       '<td class="num tc-items">' + n + '<span class="tc-only"> item' + (n === 1 ? '' : 's') + '</span></td>' +
       '<td class="num strong tc-total">' + esc(A.formatNaira(o.total)) + '</td>' +
       '<td class="tc-badge">' + A.badge(o.payment_status) + (isPod(o) ? '<div style="margin-top:4px">' + podBadge(o) + '</div>' : '') + '</td>' +
@@ -256,7 +256,7 @@
     var next = o.status === 'awaiting_payment' ? STEPS[1] : (cur >= 0 && cur < STEPS.length - 1 ? STEPS[cur + 1] : null);
     var terminal = o.status === 'cancelled' || o.status === 'delivered';
     var name = (p && p.name) || 'Customer';
-    var gift = !!o.is_gift;
+    var gift = false; // gift details aren't shown in the admin any more
     // Gift orders: the order's phone is the recipient's, so the customer's own phone comes from the profile.
     var phone = gift ? ((p && p.phone) || '') : (o.phone || (p && p.phone) || '');
     var email = p && p.email;
@@ -427,7 +427,7 @@
     return (url
         ? '<a href="' + esc(url) + '" target="_blank" rel="noopener"><img src="' + esc(url) + '" alt="Delivery photo" loading="lazy" style="width:100%;max-height:280px;object-fit:cover;border-radius:12px;display:block"></a>'
         : '<p class="muted" style="margin:0">No photo yet. Take one at the door when the order is handed over.</p>') +
-      '<p class="small muted" style="margin:8px 0 0">The customer sees this photo in the app' + (o.is_gift ? ', so they know their gift arrived.' : '.') + '</p>' +
+      '<p class="small muted" style="margin:8px 0 0">The customer sees this photo in the app.</p>' +
       '<div class="row" style="margin-top:10px">' +
         '<label class="btn btn-ghost btn-sm" for="' + fid + '" tabindex="0" role="button" data-photo-pick>' + I.upload + (url ? 'Replace photo' : 'Upload photo') + '</label>' +
         '<input type="file" id="' + fid + '" class="cg-file" accept="image/jpeg,image/png,image/webp" data-photo-file>' +
@@ -736,7 +736,7 @@
     function matches(o) {
       if (!B.q) return true;
       var p = B.profiles.get(o.user_id) || {};
-      return [A.shortId(o.id), o.id, nameOf(o), p.email, o.phone, o.city, o.delivery_address, o.is_gift ? 'gift ' + (o.gift_recipient_name || '') : ''].join(' ').toLowerCase().indexOf(B.q) !== -1;
+      return [A.shortId(o.id), o.id, nameOf(o), p.email, o.phone, o.city, o.delivery_address].join(' ').toLowerCase().indexOf(B.q) !== -1;
     }
     function card(o, col) {
       var mins = waited(o);
@@ -748,8 +748,8 @@
         : col.id === 'delivered' ? '<span class="ob-chip done">Done</span>' : '<span class="ob-chip wait">Waiting</span>';
       return '<article class="ob-card' + (late ? ' late' : '') + '" tabindex="0" data-open="' + esc(o.id) + '" aria-label="Order ' + esc(A.shortId(o.id)) + ', ' + esc(nameOf(o)) + '">' +
         '<div class="ob-top"><span class="ob-id">#' + esc(A.shortId(o.id)) + '</span><span class="ob-age">' + esc(age) + '</span></div>' +
-        '<div><div class="ob-who">' + esc(nameOf(o)) + (o.is_gift ? ' ' + giftPill() : '') + '</div><div class="ob-where">' +
-          esc([o.is_gift && o.gift_recipient_name ? 'For ' + o.gift_recipient_name : '', o.city, o.phone].filter(Boolean).join(' · ')) + '</div></div>' +
+        '<div><div class="ob-who">' + esc(nameOf(o)) + '</div><div class="ob-where">' +
+          esc([o.city, o.phone].filter(Boolean).join(' · ')) + '</div></div>' +
         '<div class="ob-items">' + esc(itemsText(o)) + '</div>' +
         (isPod(o) ? '<div>' + podBadge(o) + '</div>' : '') +
         '<div class="ob-bot"><span><span class="ob-total">' + esc(A.formatNaira(o.total)) + '</span> <span class="ob-chip ' + (paid ? 'paid">Paid' : 'unpaid">Unpaid') + '</span></span>' + btn + '</div></article>';
