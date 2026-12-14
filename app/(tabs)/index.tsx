@@ -297,20 +297,23 @@ function Home() {
               />
             )}
 
-            {/* Export — foodstuff shipped abroad, priced by quote (the admin's Export category) */}
-            {exportCategory && (
-              <Animated.View entering={riseIn(3)}>
-                <ScalePress style={styles.export} onPress={() => openCategory(exportCategory)}
-                  accessibilityRole="button" accessibilityLabel="Export: Nigerian foodstuff shipped worldwide. Shop Export">
-                  <View style={styles.exportGlobe}><Ionicons name="globe-outline" size={84} color="rgba(159,211,247,0.35)" /></View>
-                  <View style={styles.exportTag}><Text style={styles.exportTagText}>EXPORT</Text></View>
-                  <Text style={styles.exportTitle}>Nigerian foodstuff,{'\n'}shipped worldwide</Text>
-                  <Text style={styles.exportBody}>Pick products and pack sizes, send your list, and get a quote with shipping.</Text>
-                  <View style={styles.exportBtn}>
-                    <Text style={styles.exportBtnText}>Shop Export</Text>
-                    <Ionicons name="arrow-forward" size={16} color="#0F3B5F" />
-                  </View>
-                </ScalePress>
+            {/* Catering & events — service categories, shown once */}
+            {serviceCategories.length > 0 && (
+              <Animated.View entering={riseIn(1)} style={styles.services}>
+                <View style={styles.servicesGlow} />
+                <View style={styles.servicesTag}><Text style={styles.servicesEyebrow}>{cfg.texts.servicesEyebrow}</Text></View>
+                <Text style={styles.servicesTitle}>{cfg.texts.servicesTitle}</Text>
+                <Text style={styles.servicesBody}>
+                  {cfg.texts.servicesBody}
+                </Text>
+                <View style={styles.servicesBtns}>
+                  {serviceCategories.map((c, i) => (
+                    <ScalePress key={c.id} style={[styles.servicesBtn, i === 0 && styles.servicesBtnMain]} onPress={() => openCategory(c)}>
+                      <Text style={[styles.servicesBtnText, i === 0 && { color: '#fff' }]} numberOfLines={1}>{c.name}</Text>
+                      <Ionicons name="arrow-forward" size={16} color={i === 0 ? '#fff' : p.text} />
+                    </ScalePress>
+                  ))}
+                </View>
               </Animated.View>
             )}
 
@@ -337,23 +340,20 @@ function Home() {
             {/* Together we've given N meals (hidden when the admin turns the impact page off) */}
             <ImpactLine />
 
-            {/* Catering & events — service categories, shown once */}
-            {serviceCategories.length > 0 && (
-              <Animated.View entering={riseIn(1)} style={styles.services}>
-                <View style={styles.servicesGlow} />
-                <View style={styles.servicesTag}><Text style={styles.servicesEyebrow}>{cfg.texts.servicesEyebrow}</Text></View>
-                <Text style={styles.servicesTitle}>{cfg.texts.servicesTitle}</Text>
-                <Text style={styles.servicesBody}>
-                  {cfg.texts.servicesBody}
-                </Text>
-                <View style={styles.servicesBtns}>
-                  {serviceCategories.map((c, i) => (
-                    <ScalePress key={c.id} style={[styles.servicesBtn, i === 0 && styles.servicesBtnMain]} onPress={() => openCategory(c)}>
-                      <Text style={[styles.servicesBtnText, i === 0 && { color: '#fff' }]} numberOfLines={1}>{c.name}</Text>
-                      <Ionicons name="arrow-forward" size={16} color={i === 0 ? '#fff' : p.text} />
-                    </ScalePress>
-                  ))}
-                </View>
+            {/* Export — foodstuff shipped abroad, priced by quote (the admin's Export category) */}
+            {exportCategory && (
+              <Animated.View entering={riseIn(3)}>
+                <ScalePress style={styles.export} onPress={() => openCategory(exportCategory)}
+                  accessibilityRole="button" accessibilityLabel="Export: Nigerian foodstuff shipped worldwide. Shop Export">
+                  <View style={styles.exportGlobe}><Ionicons name="globe-outline" size={84} color="rgba(159,211,247,0.35)" /></View>
+                  <View style={styles.exportTag}><Text style={styles.exportTagText}>EXPORT</Text></View>
+                  <Text style={styles.exportTitle}>Nigerian foodstuff,{'\n'}shipped worldwide</Text>
+                  <Text style={styles.exportBody}>Pick products and pack sizes, send your list, and get a quote with shipping.</Text>
+                  <View style={styles.exportBtn}>
+                    <Text style={styles.exportBtnText}>Shop Export</Text>
+                    <Ionicons name="arrow-forward" size={16} color="#0F3B5F" />
+                  </View>
+                </ScalePress>
               </Animated.View>
             )}
           </>
