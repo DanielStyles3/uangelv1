@@ -198,11 +198,7 @@ export default function OrderDetails() {
     const items = order.order_items ?? [];
     const itemCount = items.reduce((s, i) => s + i.quantity, 0);
     const shortId = order.id.slice(0, 8).toUpperCase();
-    // Pay on delivery: only the delivery fee goes through Paystack; the rider collects the rest.
-    const isPod = order.payment_method === 'pay_on_delivery';
     const onlineAmount = Number(order.online_amount ?? order.total);
-    const balanceDue = Number(order.balance_due ?? 0);
-    const balanceCollected = !!order.balance_collected_at;
     // A pre-order for the less privileged: the order contains a Christmas pre-order product.
     const packIds = new Set((packs ?? []).map((p) => p.id));
     const isGiving = items.some((i) => !!i.menu_id && packIds.has(i.menu_id));
@@ -259,9 +255,7 @@ export default function OrderDetails() {
             '',
             `Subtotal ${formatNaira(order.subtotal)}`,
             `Delivery ${formatNaira(order.delivery_fee)}`,
-            `Total ${formatNaira(order.total)} (${isPod
-                ? `${isPaid ? 'Paid' : 'To pay'} online ${formatNaira(onlineAmount)} · ${balanceCollected ? 'Paid' : 'Pay'} ${formatNaira(balanceDue)} to the rider on delivery`
-                : isPaid ? 'Paid with Paystack' : 'Not paid'})`,
+            `Total ${formatNaira(order.total)} (${isPaid ? 'Paid with Paystack' : 'Not paid'})`,
             order.paystack_reference ? `Ref: ${order.paystack_reference}` : '',
         ].filter((l) => l !== null);
         Share.share({ message: lines.join('\n') }).catch(() => {});
@@ -376,7 +370,7 @@ export default function OrderDetails() {
                     <Animated.View entering={FadeInDown.delay(120)} style={{ gap: 10 }}>
                         <TouchableOpacity style={styles.primaryBtn} onPress={() => openPayment(order.id)} activeOpacity={0.85}>
                             <Ionicons name="lock-closed" size={16} color="#fff" />
-                            <Text style={styles.primaryBtnText}>Pay {formatNaira(onlineAmount)}{isPod ? ' delivery' : ''} now</Text>
+                            <Text style={styles.primaryBtnText}>Pay {formatNaira(onlineAmount)} now</Text>
                         </TouchableOpacity>
                         <TouchableOpacity style={styles.ghostBtn} onPress={confirmCancel} disabled={isCancelling} activeOpacity={0.7}>
                             {isCancelling ? <ActivityIndicator color={p.dark ? p.danger : "#F14141"} /> : <Text style={styles.ghostBtnText}>Cancel order</Text>}
@@ -467,28 +461,12 @@ export default function OrderDetails() {
                         )}
                         <View style={styles.dashed} />
                         <Row label="Total" value={formatNaira(order.total)} bold />
-                        {isPod && (
-                            <>
-                                <Row label={isPaid ? 'Paid online (delivery)' : 'Pay online now (delivery)'} value={formatNaira(onlineAmount)} />
-                                <Row
-                                    label={balanceCollected ? 'Paid to the rider' : 'Pay the rider on delivery'}
-                                    value={formatNaira(balanceDue)}
-                                    valueColor={balanceCollected ? okColor : dueColor}
-                                />
-                            </>
-                        )}
                     </View>
                     <View style={[styles.payPill, { backgroundColor: isPaid ? (p.dark ? p.greenSoft : '#E9F7EF') : (p.dark ? p.orangeSoft : '#FFF1E6') }]}>
                         <Ionicons name={isPaid ? 'shield-checkmark' : 'time-outline'} size={16} color={isPaid ? okColor : dueColor} />
                         <Text style={[styles.payPillText, { color: isPaid ? okColor : dueColor }]}>
-                            {isPod
-                                ? (isPaid
-                                    ? `Paid online ${formatNaira(onlineAmount)} · ${balanceCollected ? `Paid ${formatNaira(balanceDue)} on delivery` : `Pay ${formatNaira(balanceDue)} to the rider on delivery`}`
-                                    : `Pay on delivery · ${order.payment_status === 'refunded' ? 'Refunded' : 'Delivery fee not paid'}`)
-                                : <>
-                                    {order.payment_method === 'paystack' ? 'Paystack' : order.payment_method === 'cash' ? 'Cash on delivery' : 'Bank transfer'}
-                                    {' · '}{isPaid ? 'Paid' : order.payment_status === 'refunded' ? 'Refunded' : 'Not paid'}
-                                </>}
+                            {order.payment_method === 'cash' ? 'Cash' : order.payment_method === 'transfer' ? 'Bank transfer' : 'Paystack'}
+                            {' · '}{isPaid ? 'Paid' : order.payment_status === 'refunded' ? 'Refunded' : 'Not paid'}
                         </Text>
                     </View>
                     {order.paystack_reference && <Text style={styles.ref}>Ref: {order.paystack_reference}</Text>}

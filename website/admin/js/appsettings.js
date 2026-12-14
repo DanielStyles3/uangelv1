@@ -1,6 +1,6 @@
 /* U Angel Foods admin: App settings.
  * Everything about the customer app that used to need a developer: contact details, delivery fees
- * and Pay on delivery, the Christmas campaign, wording, form lists, extra checkout questions and
+ * the Christmas campaign, wording, form lists, extra checkout questions and
  * the Help FAQ. Stored in public.site_settings (key 'app'); the app updates live when you save.
  * Also "Send food home" (key 'gifting') and "Impact" (key 'impact'), from supabase/growth.sql.
  * DEFAULTS must match lib/appConfig.ts in the app. */

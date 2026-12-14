@@ -222,8 +222,8 @@
     failed: 'Failed',
     refunded: 'Refunded',
     paystack: 'Paystack',
-    pay_on_delivery: 'Pay on delivery (delivery fee via Paystack)',
-    cash: 'Cash on delivery',
+    pay_on_delivery: 'Paystack',
+    cash: 'Cash',
     transfer: 'Bank transfer'
   };
   Admin.STATUS_LABELS = STATUS_LABELS;

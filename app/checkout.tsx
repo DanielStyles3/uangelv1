@@ -119,7 +119,7 @@ function CheckoutScreen() {
     const [giftFrom, setGiftFrom] = useState('');
     const [giftNote, setGiftNote] = useState('');
     const [platform, setPlatform] = useState<'Instagram' | 'X (Twitter)' | 'TikTok' | 'Facebook'>('Instagram');
-    // Admin › App settings: whether Pay on delivery is offered, and any extra checkout questions.
+    // Admin › App settings: any extra checkout questions.
     const cfg = useAppConfig();
     const [extra, setExtra] = useState<FormAnswers>({});
 

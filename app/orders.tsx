@@ -236,7 +236,7 @@ const MiniProgress = ({ status }: { status: OrderStatus }) => {
     );
 };
 
-const PaymentNotice = ({ orderId, deliveryOnly }: { orderId: string; deliveryOnly?: boolean }) => {
+const PaymentNotice = ({ orderId }: { orderId: string }) => {
     const styles = useThemedStyles(makeStyles);
     const p = useTheme();
     return (
@@ -245,7 +245,7 @@ const PaymentNotice = ({ orderId, deliveryOnly }: { orderId: string; deliveryOnl
         <View style={styles.payNoticeTextWrap}>
             <Text style={styles.payNoticeTitle}>Payment pending</Text>
             <Text style={styles.payNoticeSub} numberOfLines={1}>
-                {deliveryOnly ? "Pay the delivery fee to confirm" : "Pay to confirm your order"}
+                Pay to confirm your order
             </Text>
         </View>
         <TouchableOpacity style={styles.payBtn} activeOpacity={0.85} onPress={() => openPayment(orderId, 'push')} hitSlop={6}>
@@ -306,7 +306,7 @@ const OrderCard = ({ order, index }: { order: Order; index: number }) => {
                 ) : null}
 
                 {order.status === "awaiting_payment" ? (
-                    <PaymentNotice orderId={order.id} deliveryOnly={order.payment_method === "pay_on_delivery"} />
+                    <PaymentNotice orderId={order.id} />
                 ) : active ? (
                     <MiniProgress status={order.status} />
                 ) : null}
@@ -317,13 +317,6 @@ const OrderCard = ({ order, index }: { order: Order; index: number }) => {
                     <View>
                         <Text style={styles.totalLabel}>Total</Text>
                         <Text style={styles.total}>{formatNaira(order.total)}</Text>
-                        {order.payment_method === "pay_on_delivery" && Number(order.balance_due) > 0 && (
-                            <Text style={styles.podNote} numberOfLines={1}>
-                                {order.balance_collected_at
-                                    ? <>Paid on delivery <Ionicons name="checkmark-circle" size={13} color={p.dark ? p.green : "#2F9B65"} /></>
-                                    : `Pay ${formatNaira(order.balance_due)} to the rider`}
-                            </Text>
-                        )}
                     </View>
                     <View style={styles.viewDetails}>
                         <Text style={styles.viewDetailsText}>View details</Text>

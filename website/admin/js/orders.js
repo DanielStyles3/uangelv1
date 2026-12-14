@@ -38,7 +38,7 @@
   function giftPill() { return A.badge('gift', 'Gift'); }
 
   /* Pay on delivery: the delivery fee is paid on Paystack, the rider collects balance_due (the items). */
-  function isPod(o) { return o && o.payment_method === 'pay_on_delivery'; }
+  function isPod() { return false; } // Pay on delivery is gone: every order is paid in full on Paystack
   function needsCollecting(o) { return isPod(o) && !o.balance_collected_at && Number(o.balance_due) > 0 && o.status !== 'cancelled'; }
   function podBadge(o) {
     if (!isPod(o)) return '';
@@ -47,7 +47,7 @@
       : A.badge('warn', 'Pay on delivery · collect ' + A.formatNaira(o.balance_due));
   }
   /* Orders that need an online payment before the kitchen starts. */
-  function paysOnline(o) { return o.payment_method === 'paystack' || isPod(o); }
+  function paysOnline(o) { return o.payment_method === 'paystack' || o.payment_method === 'pay_on_delivery'; }
 
   function itemCount(o) {
     if (Array.isArray(o.order_items) && o.order_items.length && o.order_items[0].count !== undefined) return Number(o.order_items[0].count) || 0;
